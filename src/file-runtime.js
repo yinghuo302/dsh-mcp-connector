@@ -1,5 +1,4 @@
 /** Reconcile file-backed configuration through a disposable Cordis child fiber. */
-import { createHash } from 'node:crypto'
 import { watch } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
@@ -104,7 +103,7 @@ export async function installFileRuntime(ctx, legacyConfig, mount, { home, inter
     const global = user ?? legacyConfig ?? {}
     normalizeConfig(global)
     const combined = { ...global, servers: { ...(global.servers ?? {}) } }
-    const projectNames = Object.create(null)
+    const projectServers = []
     for (const root of projectCache.keys()) if (!roots.includes(root)) { projectCache.delete(root); projectErrors.delete(root) }
     for (const root of roots) {
       const path = mcpFilePaths(root, home).workspace
@@ -121,29 +120,24 @@ export async function installFileRuntime(ctx, legacyConfig, mount, { home, inter
       }
       if (!project) continue
       for (const [name, settings] of Object.entries(project.servers)) {
-        const prefix = `p${createHash('sha256').update(root).digest('hex').slice(0, 10)}_`
-        const suffix = `_${createHash('sha256').update(name).digest('hex').slice(0, 6)}`
-        const effective = `${prefix}${name.slice(0, 32 - prefix.length - suffix.length)}${suffix}`
-        if (Object.hasOwn(combined.servers, effective)) throw new Error(`MCP server name collision: ${effective}`)
         const entry = { ...settings, scope: { mode: 'workspaces', paths: [root] } }
         if ((entry.transport === 'stdio' || entry.command !== undefined) && entry.cwd !== undefined && !isAbsolute(entry.cwd) && !entry.cwd.includes('${')) entry.cwd = resolve(root, entry.cwd)
         if ((entry.transport === 'stdio' || entry.command !== undefined) && entry.cwd === undefined) entry.cwd = root
-        combined.servers[effective] = entry
-        projectNames[effective] = root
+        projectServers.push({ name, root, config: entry })
       }
     }
     normalizeConfig(combined)
-    return { global, combined, projectNames, projectRoots: roots }
+    return { global, combined, projectServers, projectRoots: roots }
   }
   async function reconcile() {
     if (stopped) return
     const next = await collect()
-    const key = JSON.stringify([next.global, next.combined, next.projectNames, next.projectRoots])
+    const key = JSON.stringify([next.global, next.combined, next.projectServers, next.projectRoots])
     globalConfig = next.global
     if (key === fingerprint) return
     if (fiber) { await fiber.dispose(); fiber = undefined; fingerprint = undefined }
     if (stopped) return
-    fiber = await ctx.plugin({ name: 'mcp-connector-file-runtime', apply: inner => mount(inner, next.combined, { store, projectNames: next.projectNames, projectRoots: next.projectRoots }) })
+    fiber = await ctx.plugin({ name: 'mcp-connector-file-runtime', apply: inner => mount(inner, next.combined, { store, projectServers: next.projectServers, projectRoots: next.projectRoots }) })
     fingerprint = key
   }
   function schedule() {

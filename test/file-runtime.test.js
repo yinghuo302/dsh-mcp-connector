@@ -10,10 +10,15 @@ import { createFakeContext, waitFor } from './helpers/fake-ctx.js'
 
 const fixture = fileURLToPath(new URL('./fixtures/stdio-server.mjs', import.meta.url))
 function agent(id, cwd) {
-  const restrictions = []
-  return { id, session: { header: { cwd } }, restrictions, ctx: { tools: { restrict(filter) {
-    restrictions.push(filter); return () => { const i = restrictions.indexOf(filter); if (i >= 0) restrictions.splice(i, 1) }
-  } } } }
+  const restrictions = [], scoped = new Map()
+  return { id, session: { header: { cwd } }, restrictions, scoped, ctx: { tools: {
+    restrict(filter) { restrictions.push(filter); return () => { const i = restrictions.indexOf(filter); if (i >= 0) restrictions.splice(i, 1) } },
+    register(definition) {
+      if (scoped.has(definition.name)) throw new Error(`duplicate scoped tool ${definition.name}`)
+      scoped.set(definition.name, definition)
+      return () => scoped.delete(definition.name)
+    },
+  } } }
 }
 
 it('loads global and distinct workspace servers, isolates calls, reloads and saves only global config', async () => {
@@ -22,11 +27,11 @@ it('loads global and distinct workspace servers, isolates calls, reloads and sav
   await Promise.all([mkdir(join(home, '.agents'), { recursive: true }), mkdir(b, { recursive: true })])
   const server = { command: process.execPath, args: [fixture], reconnect: { enabled: false } }
   const user = join(home, '.agents', 'mcp.json')
-  await writeFile(user, JSON.stringify({ unrelated: { keep: true }, mcpServers: { global: server } }))
-  await writeFile(join(a, '.mcp.json'), JSON.stringify({ mcpServers: { shared: server } }))
-  await writeFile(join(b, '.mcp.json'), JSON.stringify({ mcpServers: { shared: server } }))
-  const one = agent('a', a), two = agent('b', b)
-  const services = { agents: { list: () => [one, two] }, workspaceRegistry: { list: () => [{ path: a }, { path: b }] } }
+  await writeFile(user, JSON.stringify({ unrelated: { keep: true }, mcpServers: { global: server, shared: { ...server, env: { FIXTURE_ECHO_PREFIX: 'global' }, tools: { default: 'deny' } } } }))
+  await writeFile(join(a, '.mcp.json'), JSON.stringify({ mcpServers: { shared: { ...server, env: { FIXTURE_ECHO_PREFIX: 'project-a' } } } }))
+  await writeFile(join(b, '.mcp.json'), JSON.stringify({ mcpServers: { shared: { ...server, env: { FIXTURE_ECHO_PREFIX: 'project-b' }, tools: { default: 'ask' } } } }))
+  const one = agent('a', a), two = agent('b', b), outside = agent('outside', home)
+  const services = { agents: { list: () => [one, two, outside] }, workspaceRegistry: { list: () => [{ path: a }, { path: b }] } }
   const root = createFakeContext({ services })
   let child
   root.ctx.plugin = async plugin => {
@@ -37,25 +42,43 @@ it('loads global and distinct workspace servers, isolates calls, reloads and sav
   let manager
   try {
     manager = await installFileRuntime(root.ctx, {}, mountConnector, { home, cwd: a, intervalMs: 100000 })
-    const projectTools = [...child.tools.keys()].filter(n => n.startsWith('mcp__p') && n.endsWith('__echo'))
-    assert.equal(projectTools.length, 2)
     assert.ok(child.tools.has('mcp__global__echo'))
-    assert.equal(one.restrictions[0].deny.filter(n => projectTools.includes(n)).length, 1)
-    assert.equal(two.restrictions[0].deny.filter(n => projectTools.includes(n)).length, 1)
-    const forbidden = one.restrictions[0].deny.find(n => projectTools.includes(n))
-    assert.equal((await child.preExecute(forbidden, {}, one)).kind, 'deny')
-    const before = child
+    assert.ok(child.tools.has('mcp__shared__echo'))
+    assert.ok(one.scoped.has('mcp__shared__echo'))
+    assert.ok(two.scoped.has('mcp__shared__echo'))
+    assert.equal(outside.scoped.has('mcp__shared__echo'), false)
+    assert.ok(one.restrictions.some(r => r.deny.includes('mcp__shared__echo')))
+    assert.ok(two.restrictions.some(r => r.deny.includes('mcp__shared__echo')))
+    assert.equal((await child.preExecute('mcp__shared__echo', {}, one)).kind, 'allow')
+    assert.equal((await child.preExecute('mcp__shared__echo', {}, two)).kind, 'ask')
+    assert.equal((await child.preExecute('mcp__shared__echo', {}, outside)).kind, 'deny')
+    const invoke = async (a, definition) => definition.execute({ text: 'x' }, { agent: a, signal: AbortSignal.timeout(5000) })
+    assert.equal((await invoke(one, one.scoped.get('mcp__shared__echo'))).content[0].text, 'project-a:x')
+    assert.equal((await invoke(two, two.scoped.get('mcp__shared__echo'))).content[0].text, 'project-b:x')
+    assert.equal((await invoke(outside, child.tools.get('mcp__shared__echo'))).content[0].text, 'global:x')
+    assert.ok([...child.tools.keys()].every(name => !name.startsWith('mcp_connector_')))
+    let before = child
     // A transient invalid edit retains the last known-good project tools.
     await writeFile(join(a, '.mcp.json'), '{')
     await manager.refresh()
     assert.equal(child, before)
-    assert.equal(projectTools.filter(name => child.tools.has(name)).length, 2)
+    assert.ok(one.scoped.has('mcp__shared__echo'))
+    assert.ok(two.scoped.has('mcp__shared__echo'))
+    // A disabled project entry still shadows the global server, rather than
+    // silently falling back to an unexpected global endpoint.
+    await writeFile(join(a, '.mcp.json'), JSON.stringify({ mcpServers: { shared: { enabled: false } } }))
+    await manager.refresh()
+    assert.notEqual(child, before)
+    assert.equal(one.scoped.has('mcp__shared__echo'), false)
+    assert.ok(one.restrictions.some(r => r.deny.includes('mcp__shared__echo')))
+    assert.equal((await child.preExecute('mcp__shared__echo', {}, one)).kind, 'deny')
+    before = child
     // Atomic replacement must update tools without an explicit refresh or polling.
     const replacement = join(a, 'replacement.json')
     await writeFile(replacement, JSON.stringify({ mcpServers: {} }))
     await rename(replacement, join(a, '.mcp.json'))
     await waitFor(() => child !== before && child.tools.has('mcp__global__echo')
-      && [...child.tools.keys()].filter(n => n.startsWith('mcp__p') && n.endsWith('__echo')).length === 1,
+      && !one.scoped.has('mcp__shared__echo') && two.scoped.has('mcp__shared__echo'),
     { timeoutMs: 8000, what: 'workspace watcher reconciliation' })
     const previous = child
     await writeFile(replacement, JSON.stringify({ unrelated: { keep: true }, mcpServers: { global: server, added: server } }))
@@ -64,7 +87,7 @@ it('loads global and distinct workspace servers, isolates calls, reloads and sav
     const withAdded = child
     await unlink(join(b, '.mcp.json'))
     await waitFor(() => child !== withAdded && child.tools.has('mcp__added__echo')
-      && ![...child.tools.keys()].some(n => n.startsWith('mcp__p') && n.endsWith('__echo')),
+      && !one.scoped.has('mcp__shared__echo') && !two.scoped.has('mcp__shared__echo'),
     { timeoutMs: 8000, what: 'workspace file deletion' })
     await manager.store.save({ servers: { global: { ...server, enabled: false } } })
     await manager.refresh()

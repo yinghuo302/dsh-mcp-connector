@@ -4,6 +4,7 @@ import { describe, it, test } from 'node:test'
 import { apply } from '../index.js'
 import { normalizeConfig } from '../src/config.js'
 import { createFakeContext, waitFor } from './helpers/fake-ctx.js'
+import { createPanelContext } from './helpers/panel.js'
 
 const fixture = fileURLToPath(new URL('./fixtures/stdio-server.mjs', import.meta.url))
 function agent(id, header) {
@@ -12,7 +13,7 @@ function agent(id, header) {
     ctx: { tools: { restrict(filter) { restrictions.push(filter); return () => restrictions.splice(restrictions.indexOf(filter), 1) } } } }
 }
 async function mount({ instructions = 'Use {{literal}} carefully.', scope = { mode: 'global' }, delegation = 'allow', agents = [], tools } = {}) {
-  const h = createFakeContext({ services: { agents: { list: () => agents }, workingDirectory: { get: s => s.header?.cwd } } })
+  const h = createPanelContext({ agents: { list: () => agents }, workingDirectory: { get: s => s.header?.cwd } })
   await apply(h.ctx, { servers: { fix: { command: process.execPath, args: [fixture], env: { FIXTURE_INSTRUCTIONS: instructions }, scope, delegation, ...(tools ? { tools } : {}), reconnect: { enabled: false } } } })
   return h
 }
@@ -43,7 +44,7 @@ describe('server instructions and delegation', () => {
       await h.callTool('mcp__fix__crash')
       await waitFor(() => rendered(h, root) === '')
       assert.equal(rendered(h, root), '')
-      const result = await h.callTool('mcp_connector_reconnect', { server: 'fix' })
+      const result = await h.action('reconnect', 'fix')
       assert.equal(result.state, 'connected')
       assert.match(rendered(h, root), /\{\{literal\}\}/)
     } finally { await h.dispose() }
@@ -62,20 +63,11 @@ describe('server instructions and delegation', () => {
       try { assert.equal(rendered(h, agent('root', {})), '') } finally { await h.dispose() }
     }
   })
-  it('filters management tools for inaccessible agents', async () => {
-    const root = agent('root', { cwd: '/work/a' })
-    const child = agent('child', { cwd: '/work/a', origin: 'subagent', delegationDepth: 1 })
-    const outside = agent('outside', { cwd: '/work/b' })
-    const h = await mount({ scope: { mode: 'workspaces', paths: ['/work/a'] }, delegation: 'deny', agents: [root, child, outside] })
+  it('does not register connector management tools', async () => {
+    const h = await mount()
     try {
-      assert.equal((await h.callTool('mcp_connector_status', {}, root)).servers.length, 1)
-      for (const a of [child, outside, undefined]) {
-        assert.deepEqual((await h.callTool('mcp_connector_status', {}, a)).servers, [])
-        for (const action of ['authorize', 'logout', 'reconnect']) {
-          await assert.rejects(() => h.callTool(`mcp_connector_${action}`, { server: 'fix' }, a))
-        }
-      }
-      assert.equal((await h.callTool('mcp_connector_reconnect', { server: 'fix' }, root)).state, 'connected')
+      assert.ok([...h.tools.keys()].every(name => !name.startsWith('mcp_connector_')))
+      assert.equal((await h.status()).servers[0].state, 'connected')
     } finally { await h.dispose() }
   })
   it('filters scoped instructions and denies child and unknown executions', async () => {
@@ -93,13 +85,13 @@ describe('server instructions and delegation', () => {
     } finally { await h.dispose() }
   })
 })
-test('history reader is visible only to eligible persistent agents',async()=>{
+test('runtime metadata does not expose an extra history tool',async()=>{
  const root=agent('root',{id:'root',createdAt:1,cwd:'/work/a'}), child=agent('child',{id:'child',createdAt:2,cwd:'/work/a',origin:'subagent',delegationDepth:1}), depth=agent('depth',{id:'depth',createdAt:3,cwd:'/work/a',delegationDepth:1}), unknown=agent('unknown',null), outside=agent('outside',{id:'outside',createdAt:4,cwd:'/work/b'})
  const records=new Map(),table={get:k=>records.get(k),put:async(k,v)=>records.set(k,v),delete:async k=>records.delete(k)}
  const h=createFakeContext({services:{agents:{list:()=>[root,child,depth,unknown,outside]},workingDirectory:{get:s=>s.header?.cwd},storageDomain:{open:async()=>({table:()=>table,close:async()=>{}})},sessionQuery:{readSession:async()=>({session:{id:'root',createdAt:1},events:[]})}}})
  await apply(h.ctx,{servers:{fix:{command:process.execPath,args:[fixture],scope:{mode:'workspaces',paths:['/work/a']},delegation:'deny',runtimeMetadata:{namespace:'io.example/session',historyTools:['echo'],captureTools:['echo']},reconnect:{enabled:false}}}})
  try {
-  assert.ok(h.tools.has('mcp_connector_history'));assert.ok(!root.restrictions.some(r=>r.deny.includes('mcp_connector_history')))
-  for(const a of [child,depth,unknown,outside]){assert.ok(a.restrictions.some(r=>r.deny.includes('mcp_connector_history')));await assert.rejects(()=>h.callTool('mcp_connector_history',{server:'fix'},a))}
+  assert.ok([...h.tools.keys()].every(name=>!name.startsWith('mcp_connector_')))
+  for(const a of [child,depth,unknown,outside]) assert.ok(a.restrictions.some(r=>r.deny.includes('mcp__fix__echo')))
  } finally {await h.dispose()}
 })

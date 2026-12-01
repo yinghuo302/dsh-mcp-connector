@@ -4,6 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { it } from 'node:test'
 import { mcpFilePaths, readMcpFile, writeMcpFile } from '../src/file-config.js'
+import { publicToolName } from '../src/naming.js'
+
+it('keeps the original server name in a normal public tool name', () => {
+  assert.equal(publicToolName('davinci-resolve', 'lut'), 'mcp__davinci-resolve__lut')
+})
 
 it('resolves global and workspace configuration paths', () => {
   assert.deepEqual(mcpFilePaths('/work/project', '/home/user'), {

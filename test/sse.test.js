@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 import { apply } from '../index.js'
-import { createFakeContext } from './helpers/fake-ctx.js'
+import { createPanelContext } from './helpers/panel.js'
 import { startSseMcpServer } from './helpers/sse-server.js'
 
 describe('legacy SSE transport', () => {
   it('connects, lists tools, and calls one', async () => {
     const fixture = await startSseMcpServer()
-    const harness = createFakeContext()
+    const harness = createPanelContext()
     try {
       await apply(harness.ctx, {
         servers: {
@@ -18,7 +18,7 @@ describe('legacy SSE transport', () => {
           },
         },
       })
-      const [server] = (await harness.callTool('mcp_connector_status')).servers
+      const [server] = (await harness.status()).servers
       assert.equal(server.state, 'connected')
       assert.equal(server.transport, 'sse')
       assert.equal(server.serverVersion, 'sse-fixture 1.0.0')

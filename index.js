@@ -21,13 +21,13 @@ import { normalizeConfig } from './src/config.js'
 import { ServerConnection } from './src/connection.js'
 import { policyDecision } from './src/policy.js'
 import { registerApi } from './src/api.js'
-import { compactJson } from './src/json.js'
 import { installTurnContext } from './src/turn-context.js'
 import { installRuntimeContext } from './src/runtime-context.js'
 import { installLifecycle } from './src/lifecycle.js'
 import { installRecovery } from './src/recovery.js'
 import { installFileRuntime, isWithinWorkspace } from './src/file-runtime.js'
 import { resolve } from 'node:path'
+import { createHash } from 'node:crypto'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'mcp-connector'
@@ -60,115 +60,7 @@ function delay(ms) {
 }
 
 /**
- * Render a value as pretty JSON for the model.
- * @param value - JSON-serializable value.
- * @returns one text content block.
- */
-function jsonContent(value) {
-  return [{ type: 'text', text: JSON.stringify(value, null, 2) }]
-}
-
-/**
- * Build the management tool definitions bound to one connector.
- * @param options - `{ connections, allows }`.
- * @returns the tool definitions.
- */
-function managementTools({ connections, allows }) {
-  return [
-    {
-      name: 'mcp_connector_status',
-      description:
-        'Report each MCP server available to this agent: transport, connection state, discovered tools with their per-tool authorization policy, '
-        + 'pending authorization URL, and the last error. Use it before calling MCP tools or when a server looks disconnected.',
-      parameters: { type: 'object', properties: {}, additionalProperties: false },
-      output: {
-        schema: {
-          type: 'object',
-          properties: { servers: { type: 'array', items: {} } },
-          required: ['servers'],
-          additionalProperties: false,
-        },
-        render: (_args, value) => jsonContent(value),
-      },
-      async execute(_args, exec) {
-        return compactJson({ servers: connections.filter(connection => allows(connection, exec?.agent)).map(connection => connection.snapshot()) })
-      },
-    },
-    {
-      name: 'mcp_connector_authorize',
-      description:
-        'Start or resume OAuth for one MCP server. Returns the URL the user must open in a browser and, with waitSeconds, waits for '
-        + 'the browser callback before returning. Use it when a server reports "authorizing" or "authorization required".',
-      parameters: {
-        type: 'object',
-        properties: {
-          server: { type: 'string', description: 'Configured server name.' },
-          waitSeconds: {
-            type: 'number',
-            description: 'Seconds to wait for the user to finish signing in (0 returns the URL immediately; at most 120).',
-          },
-        },
-        required: ['server'],
-        additionalProperties: false,
-      },
-      output: {
-        schema: { type: 'object', properties: {}, additionalProperties: true },
-        render: (_args, value) => jsonContent(value),
-      },
-      async execute(args, exec) {
-        const connection = connections.find(candidate => candidate.entry.name === args?.server && allows(candidate, exec?.agent))
-        if (connection === undefined) throw new Error('No accessible MCP server with that name')
-        const waitSeconds = typeof args?.waitSeconds === 'number' ? Math.max(0, Math.min(120, args.waitSeconds)) : 0
-        return connection.authorize({ waitMs: waitSeconds * 1000 })
-      },
-    },
-    {
-      name: 'mcp_connector_logout',
-      description:
-        'Forget the stored OAuth tokens for one MCP server and disconnect it. The next authorization starts a fresh sign-in.',
-      parameters: {
-        type: 'object',
-        properties: { server: { type: 'string', description: 'Configured server name.' } },
-        required: ['server'],
-        additionalProperties: false,
-      },
-      output: {
-        schema: { type: 'object', properties: {}, additionalProperties: true },
-        render: (_args, value) => jsonContent(value),
-      },
-      async execute(args, exec) {
-        const connection = connections.find(candidate => candidate.entry.name === args?.server && allows(candidate, exec?.agent))
-        if (connection === undefined) throw new Error('No accessible MCP server with that name')
-        return connection.logout()
-      },
-    },
-    {
-      name: 'mcp_connector_reconnect',
-      description:
-        'Reconnect one MCP server now and reset its retry budget. Use it after fixing a server, or when a server gave up reconnecting.',
-      parameters: {
-        type: 'object',
-        properties: { server: { type: 'string', description: 'Configured server name.' } },
-        required: ['server'],
-        additionalProperties: false,
-      },
-      output: {
-        schema: { type: 'object', properties: {}, additionalProperties: true },
-        render: (_args, value) => jsonContent(value),
-      },
-      async execute(args, exec) {
-        const connection = connections.find(candidate => candidate.entry.name === args?.server && allows(candidate, exec?.agent))
-        if (connection === undefined) throw new Error('No accessible MCP server with that name')
-        const result = await connection.reconnect()
-        return compactJson({ server: connection.entry.name, ...result, toolCount: connection.tools.size })
-      },
-    },
-  ]
-}
-
-/**
- * Mount the connector: one supervised connection per configured server, the
- * per-tool policy gate, and the management tools.
+ * Mount supervised MCP connections and the per-tool policy gate.
  * @param ctx - plugin context carrying the tool registry.
  * @param config - the Loader row's configuration.
  * @returns startup readiness after the first connection round settles.
@@ -183,13 +75,12 @@ export async function mountConnector(ctx, config, fileOptions = {}) {
   const credentials = ctx.get('credentials')
   const log = createLogger(ctx)
 
-  const connections = normalized.servers.map(entry => new ServerConnection({
-    ctx,
-    entry,
-    credentials,
-    scope: SCOPE,
-    logger: log,
-  }))
+  const connections = normalized.servers.map(entry => new ServerConnection({ ctx, entry, credentials, scope: SCOPE, logger: log }))
+  for (const project of fileOptions.projectServers ?? []) {
+    const [entry] = normalizeConfig({ servers: { [project.name]: project.config }, openBrowser: config?.openBrowser }).servers
+    const projectScope = `${SCOPE}-project-${createHash('sha256').update(project.root).digest('hex').slice(0, 16)}`
+    connections.push(new ServerConnection({ ctx, entry, credentials, scope: projectScope, logger: log, projectRoot: project.root }))
+  }
 
   /** Look up one configured connection by name. @param serverName - server key. */
   const find = (serverName) => {
@@ -210,6 +101,7 @@ export async function mountConnector(ctx, config, fileOptions = {}) {
       try { dispose() } catch { /* the agent scope may already be gone */ }
     }
     scopeRestrictions.clear()
+    for (const connection of connections) connection.onToolsChanged = undefined
     await Promise.allSettled(connections.map(connection => connection.dispose()))
   }, 'mcp-connector: server connections')
 
@@ -243,7 +135,7 @@ export async function mountConnector(ctx, config, fileOptions = {}) {
    * @returns true when the server applies there.
    */
   const scopeAllows = (connection, directory) => {
-    const projectRoot = fileOptions.projectNames?.[connection.entry.name]
+    const projectRoot = connection.projectRoot
     if (projectRoot !== undefined) {
       if (typeof directory !== 'string') return false
       const target = resolve(directory)
@@ -258,10 +150,13 @@ export async function mountConnector(ctx, config, fileOptions = {}) {
   }
 
   // A delegation policy is generic: no server-specific tool names or prompts.
-  const scopedDirectory = (connection, agent) => fileOptions.projectNames?.[connection.entry.name] !== undefined
+  const scopedDirectory = (connection, agent) => connection.projectRoot !== undefined
     ? agent?.session?.header?.cwd
     : sessionDirectory(agent ?? {})
+  const projectFor = (name, agent) => connections.find(candidate => candidate.projectRoot !== undefined
+    && candidate.entry.name === name && scopeAllows(candidate, agent?.session?.header?.cwd))
   const agentAllows = (connection, agent) => {
+    if (connection.projectRoot === undefined && projectFor(connection.entry.name, agent)) return false
     if (!scopeAllows(connection, scopedDirectory(connection, agent))) return false
     if (connection.entry.delegation !== 'deny') return true
     const header = agent?.session?.header
@@ -277,7 +172,7 @@ export async function mountConnector(ctx, config, fileOptions = {}) {
   ctx.inject(['systemPrompt'], (inner) => {
     for (const connection of connections) {
       inner.systemPrompt.section({
-        name: `mcp-connector:${connection.entry.name}`,
+        name: `mcp-connector:${connection.entry.name}${connection.projectRoot === undefined ? '' : `:${createHash('sha256').update(connection.projectRoot).digest('hex').slice(0, 16)}`}`,
         order: inner.systemPrompt.getSectionOrder('MCP_SERVERS'),
         interpolate: false,
         text: ({ agent } = {}) => agentAllows(connection, agent)
@@ -293,28 +188,23 @@ export async function mountConnector(ctx, config, fileOptions = {}) {
    */
   const applyAgentScope = (agent) => {
     if (agent?.ctx === undefined || agent?.session === undefined) return
-    const denied = []
-    for (const connection of connections) {
-      if (agentAllows(connection, agent)) continue
-      denied.push(...connection.toolNames)
-    }
-    const header = agent.session.header
-    const persistent = header !== undefined && header.origin === undefined && (header.delegationDepth ?? 0) === 0
-    if (connections.some(c => c.entry.runtimeMetadata !== undefined)
-      && (!persistent || !connections.some(c => c.entry.runtimeMetadata !== undefined && c.entry.enabled && agentAllows(c, agent)))) {
-      denied.push('mcp_connector_history')
-    }
     const previous = scopeRestrictions.get(agent.id)
     if (previous !== undefined) {
       try { previous() } catch { /* scope already disposed */ }
       scopeRestrictions.delete(agent.id)
     }
-    if (denied.length === 0) return
+    const denied = [...new Set(connections.filter(c => c.projectRoot === undefined && !agentAllows(c, agent)).flatMap(c => c.toolNames))]
+    const disposers = []
     try {
-      scopeRestrictions.set(agent.id, agent.ctx.tools.restrict({ deny: denied }))
+      if (denied.length) disposers.push(agent.ctx.tools.restrict({ deny: denied }))
+      for (const connection of connections) {
+        if (connection.projectRoot === undefined || !agentAllows(connection, agent)) continue
+        for (const definition of connection.scopedDefinitions.values()) disposers.push(agent.ctx.tools.register(definition))
+      }
     } catch (error) {
       log.warn(`could not apply a workspace scope to session ${agent.id}: ${error instanceof Error ? error.message : String(error)}`)
     }
+    if (disposers.length) scopeRestrictions.set(agent.id, () => { for (const dispose of disposers.reverse()) dispose() })
   }
 
   /** Recompute every live agent's scope. */
@@ -325,31 +215,32 @@ export async function mountConnector(ctx, config, fileOptions = {}) {
   ctx.effect(() => ctx.on('agent/created', ({ agent }) => {
     applyAgentScope(agent)
   }), 'mcp-connector: workspace scope')
+  ctx.effect(() => ctx.on('agent/disposed', ({ agent }) => {
+    const dispose = scopeRestrictions.get(agent.id)
+    scopeRestrictions.delete(agent.id)
+    try { dispose?.() } catch { /* the agent scope may already be gone */ }
+  }), 'mcp-connector: disposed workspace scope')
 
   for (const connection of connections) connection.onToolsChanged = applyAgentScopes
 
   // Per-tool authorization: a policy match short-circuits with ask/deny; an
   // allow result delegates so other plugins' gates still run.
   ctx.effect(() => ctx.on('tools/pre-execute', async (exec, next) => {
-    for (const connection of connections) {
-      const policy = connection.policies.get(exec.name)
-      if (policy === undefined) continue
-      if (!agentAllows(connection, exec.agent)) {
-        return { kind: 'deny', reason: 'This MCP server is not available to this agent.',
-          info: { name: 'McpConnectorScopeError', code: 'MCP_CONNECTOR_SCOPE_DENIED' } }
-      }
-      const decision = policyDecision(policy, exec.name)
-      return decision === undefined ? next() : decision
+    const candidates = connections.filter(connection => connection.policies.has(exec.name))
+    if (!candidates.length) return next()
+    const connection = candidates.find(candidate => candidate.projectRoot !== undefined && scopeAllows(candidate, exec.agent?.session?.header?.cwd))
+      ?? candidates.find(candidate => candidate.projectRoot === undefined)
+      ?? candidates[0]
+    if (!agentAllows(connection, exec.agent)) {
+      return { kind: 'deny', reason: 'This MCP server is not available to this agent.',
+        info: { name: 'McpConnectorScopeError', code: 'MCP_CONNECTOR_SCOPE_DENIED' } }
     }
-    return next()
+    const decision = policyDecision(connection.policies.get(exec.name), exec.name)
+    return decision === undefined ? next() : decision
   }, { prepend: true }), 'mcp-connector: per-tool policy')
 
-  for (const definition of managementTools({ connections, allows: agentAllows })) {
-    ctx.effect(() => ctx.tools.register(definition), `mcp-connector: ${definition.name}`)
-  }
-
   // Host half of the browser configuration panel (Settings → MCP connector).
-  registerApi(ctx, { rawConfig: config ?? {}, connections, find, logger: log, recovery, store: fileOptions.store })
+  registerApi(ctx, { rawConfig: config ?? {}, connections: connections.filter(c => c.projectRoot === undefined), find, logger: log, recovery, store: fileOptions.store })
 
   if (connections.length === 0) {
     log.info('no MCP servers configured; add them under "servers" in this plugin\'s config')

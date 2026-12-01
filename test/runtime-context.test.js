@@ -23,11 +23,11 @@ test('derives header identity and preserves turn across tool steps but changes o
  await f.pre(a,2,2,[]); const y=await f.c.runtimeMeta('other',{agent:a,signal:f.signal}); assert.equal(y['io.example/session'].turn,x['io.example/session'].turn); assert.equal(y['io.example/session'].history,undefined)
  await f.pre(a,2,3,[{id:'steer',source:{kind:'user'}}]); const z=await f.c.runtimeMeta('other',{agent:a,signal:f.signal}); assert.notEqual(z['io.example/session'].turn,y['io.example/session'].turn)
 })
-test('freezes completed history, flags summary gaps and rejects changed content',async()=>{
+test('freezes completed history and flags summary gaps without registering a reader tool',async()=>{
  const f=await fixture(),a=agent(); await f.pre(a,2,1); let x; await f.c.runtimeCall('activate',{}, {agent:a,signal:f.signal},async (_args,m)=>{x=m;return {content:[]}}); assert.equal(x['io.example/session'].history.items.length,1)
  let later=snapshot(); later.events.push(event(5,'user/message',{role:'user',source:{kind:'user'},content:[{type:'text',text:'new'}]})); f.setSnapshot(later)
- const tool=f.tools.get('mcp_connector_history'); const result=await tool.execute({server:'server'},{agent:a,signal:f.signal}); assert.equal(result.total,1)
- later.events[1].data.content[0].text='altered'; f.setSnapshot(later); await assert.rejects(()=>tool.execute({server:'server'},{agent:a,signal:f.signal}),/changed/)
+ assert.equal(f.tools.size,0)
+ const metadata=await f.c.runtimeMeta('activate',{agent:a,signal:f.signal}); assert.equal(metadata['io.example/session'].history.items.length,1)
  const partial=snapshot(); partial.events[1].data.content.push({type:'image',data:'x'}); const h=historyFromSnapshot(partial); assert.equal(h.history.coverage,'partial'); assert.equal(h.history.items[0].material,'summary')
 })
 test('restores frozen state, refuses endpoint changes and temporary agents',async()=>{
@@ -57,13 +57,13 @@ test('only explicit successful capture freezes history; clear failures retry and
  await f.pre(a,2,1); const exec={agent:a,signal:f.signal}
  await f.c.runtimeCall('ordinary',{},exec,async (_args,meta)=>({content:[{type:'text',text:'ok'}],meta}))
  assert.equal(f.shared.size,0)
- const history=f.tools.get('mcp_connector_history'); await assert.rejects(()=>history.execute({server:'server'},exec))
+ assert.equal(f.tools.size,0)
  let observed
  const clear=await f.c.runtimeCall('activate',{},exec,async (_args,meta)=>{observed=meta; return {isError:true,structuredContent:{activationEstablished:false},content:[]}})
  assert.equal(clear.isError,true); assert.equal(f.shared.size,0)
  const later=snapshot(); later.events.push(event(5,'user/message',{role:'user',source:{kind:'user'},content:[{type:'text',text:'later'}]}),event(6,'assistant/message',{message:{role:'assistant',content:[{type:'text',text:'done'}]}}),event(7,'turn/end',{turn:2,reason:{kind:'completed'}})); f.setSnapshot(later)
  await f.c.runtimeCall('activate',{},exec,async (_args,meta)=>{observed=meta; return {isError:false,content:[{type:'text',text:'ok'}]}})
- assert.equal(observed['io.example/session'].history.items.length,2); assert.equal((await history.execute({server:'server'},exec)).total,2)
+ assert.equal(observed['io.example/session'].history.items.length,2); assert.equal([...f.shared.values()][0].history.items.length,2)
 })
 test('transport uncertainty retains the candidate activation boundary', async () => {
  const f=await fixture(),a=agent(); f.c.entry.runtimeMetadata.captureTools=['activate']; f.c.entry.runtimeMetadata.captureRollback={pointer:'/activationEstablished',value:false}; await f.pre(a,2,1); const exec={agent:a,signal:f.signal}

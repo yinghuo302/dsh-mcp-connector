@@ -70,12 +70,14 @@ export class ServerConnection {
   /**
    * @param options - `{ ctx, entry, credentials, scope, logger }`.
    */
-  constructor({ ctx, entry, credentials, scope, logger }) {
+  constructor({ ctx, entry, credentials, scope, logger, projectRoot }) {
     this.ctx = ctx
     this.entry = entry
     this.credentials = credentials
     this.scope = scope
     this.logger = logger
+    this.projectRoot = projectRoot
+    this.scopedDefinitions = new Map()
     this.status = {
       state: entry.enabled ? 'idle' : 'disabled',
       toolCount: 0,
@@ -402,7 +404,11 @@ export class ServerConnection {
             return this.lifecycleCall === undefined ? withContext(args) : this.lifecycleCall(tool.name, args, exec, withContext)
           },
         })
-        const dispose = this.ctx.tools.register(definition)
+        let dispose
+        if (this.projectRoot !== undefined) {
+          this.scopedDefinitions.set(publicName, definition)
+          dispose = () => this.scopedDefinitions.delete(publicName)
+        } else dispose = this.ctx.tools.register(definition)
         registered.push([publicName, { dispose, policy, rawName: tool.name }])
       }
     } catch (error) {
@@ -418,9 +424,11 @@ export class ServerConnection {
 
   /** Unregister every tool this generation owns. */
   #unregisterTools() {
+    const hadTools = this.tools.size > 0
     for (const record of this.tools.values()) record.dispose()
     this.tools.clear()
     this.policies.clear()
+    if (hadTools) this.onToolsChanged?.()
   }
 
   /**

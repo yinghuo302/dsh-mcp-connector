@@ -17,7 +17,7 @@ server.registerTool('context_fixture', { description: 'Structured context', inpu
 server.registerTool(
   'echo',
   { description: 'Echo the given text', inputSchema: z.object({ text: z.string() }) },
-  async ({ text }) => ({ content: [{ type: 'text', text: `echo:${text}` }] }),
+  async ({ text }) => ({ content: [{ type: 'text', text: `${process.env.FIXTURE_ECHO_PREFIX ?? 'echo'}:${text}` }] }),
 )
 
 server.registerTool(

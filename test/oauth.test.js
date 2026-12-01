@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { after, before, describe, it } from 'node:test'
 import { apply } from '../index.js'
-import { createCredentialStore, createFakeContext, waitFor } from './helpers/fake-ctx.js'
+import { createCredentialStore, waitFor } from './helpers/fake-ctx.js'
+import { createPanelContext } from './helpers/panel.js'
 import { startOAuthMcpServer } from './helpers/oauth-http-server.js'
 
 /** Mount one remote server against the fixture. */
 async function mount(fixture, credentials, auth, overrides = {}) {
-  const harness = createFakeContext({ services: { credentials } })
+  const harness = createPanelContext({ credentials })
   await apply(harness.ctx, {
     servers: {
       remote: {
@@ -37,14 +38,14 @@ describe('OAuth over Streamable HTTP', () => {
   it('opens authorization, completes the loopback callback, and connects', async () => {
     const harness = await mount(fixture, credentials, { type: 'oauth', openBrowser: false })
 
-    const [pending] = (await harness.callTool('mcp_connector_status')).servers
+    const [pending] = (await harness.status()).servers
     assert.equal(pending.state, 'authorizing')
     assert.ok(pending.authorizationUrl.startsWith(`${fixture.origin}/authorize`), pending.authorizationUrl)
     assert.equal(pending.toolCount, 0)
 
     // A repeated authorize call reuses the pending URL instead of starting a
     // new request that would invalidate the page the user already opened.
-    const repeated = await harness.callTool('mcp_connector_authorize', { server: 'remote' })
+    const repeated = await harness.action('authorize', 'remote')
     assert.equal(repeated.authorizationUrl, pending.authorizationUrl)
     assert.equal(fixture.state.authorizations, 0)
 
@@ -59,7 +60,7 @@ describe('OAuth over Streamable HTTP', () => {
     assert.match(await callback.text(), /Authorization complete/)
 
     const connected = await waitFor(async () => {
-      const [server] = (await harness.callTool('mcp_connector_status')).servers
+      const [server] = (await harness.status()).servers
       return server.state === 'connected' ? server : false
     }, { what: 'reconnect after authorization' })
 
@@ -84,7 +85,7 @@ describe('OAuth over Streamable HTTP', () => {
 
   it('reuses the persisted registration and tokens without a new authorization', async () => {
     const harness = await mount(fixture, credentials, { type: 'oauth', openBrowser: false })
-    const [server] = (await harness.callTool('mcp_connector_status')).servers
+    const [server] = (await harness.status()).servers
     assert.equal(server.state, 'connected')
     assert.equal(server.auth, 'oauth')
     assert.equal(fixture.state.authorizations, 1)
@@ -97,7 +98,7 @@ describe('OAuth over Streamable HTTP', () => {
 
   it('forgets tokens on logout and reports the server idle', async () => {
     const harness = await mount(fixture, credentials, { type: 'oauth', openBrowser: false })
-    const snapshot = await harness.callTool('mcp_connector_logout', { server: 'remote' })
+    const snapshot = await harness.action('logout', 'remote')
     assert.equal(snapshot.state, 'idle')
     assert.equal(harness.tools.has('mcp__remote__whoami'), false)
     assert.equal(credentials.records.has('mcp-connector/server-remote'), false)
@@ -107,7 +108,7 @@ describe('OAuth over Streamable HTTP', () => {
   it('authorizes a static bearer token without OAuth', async () => {
     fixture.state.accessTokens.add('static-token')
     const harness = await mount(fixture, credentials, { type: 'bearer', token: 'static-token' })
-    const [server] = (await harness.callTool('mcp_connector_status')).servers
+    const [server] = (await harness.status()).servers
     assert.equal(server.state, 'connected')
     const value = await harness.callTool('mcp__remote__whoami')
     assert.deepEqual(value, { content: [{ type: 'text', text: 'authorized' }] })
@@ -119,7 +120,7 @@ describe('OAuth discovery through the 401 challenge', () => {
   it('surfaces a sign-in URL even when the server publishes no well-known metadata', async () => {
     const challengeFixture = await startOAuthMcpServer({ challengeOnly: true })
     const store = createCredentialStore()
-    const harness = createFakeContext({ services: { credentials: store } })
+    const harness = createPanelContext({ credentials: store })
     try {
       await apply(harness.ctx, {
         servers: {
@@ -135,7 +136,7 @@ describe('OAuth discovery through the 401 challenge', () => {
 
       // The pre-connect well-known probes fail; the connection's own 401
       // challenge is what produces the authorization URL.
-      const [pending] = (await harness.callTool('mcp_connector_status')).servers
+      const [pending] = (await harness.status()).servers
       assert.equal(pending.state, 'authorizing')
       assert.ok(pending.authorizationUrl.startsWith(`${challengeFixture.origin}/authorize`), pending.authorizationUrl)
 
@@ -146,7 +147,7 @@ describe('OAuth discovery through the 401 challenge', () => {
       await callback.text()
 
       const connected = await waitFor(async () => {
-        const [server] = (await harness.callTool('mcp_connector_status')).servers
+        const [server] = (await harness.status()).servers
         return server.state === 'connected' ? server : false
       }, { what: 'connect after challenge-based authorization' })
       assert.equal(connected.toolCount, 2)
@@ -164,7 +165,7 @@ describe('failed authorization callbacks', () => {
     const store = createCredentialStore()
     const harness = await mount(local, store, { type: 'oauth', openBrowser: false })
     try {
-      const [pending] = (await harness.callTool('mcp_connector_status')).servers
+      const [pending] = (await harness.status()).servers
       assert.equal(pending.state, 'authorizing')
 
       const authorization = await fetch(pending.authorizationUrl, { redirect: 'manual' })
@@ -174,7 +175,7 @@ describe('failed authorization callbacks', () => {
       assert.equal(rejected.status, 400)
       assert.match(await rejected.text(), /state does not match/)
 
-      const retried = await harness.callTool('mcp_connector_authorize', { server: 'remote' })
+      const retried = await harness.action('authorize', 'remote')
       assert.equal(retried.state, 'authorizing')
       assert.notEqual(retried.authorizationUrl, pending.authorizationUrl)
       assert.ok(retried.authorizationUrl.includes('state='))

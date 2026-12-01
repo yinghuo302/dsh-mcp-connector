@@ -3,12 +3,13 @@ import { fileURLToPath } from 'node:url'
 import { after, before, describe, it } from 'node:test'
 import { apply } from '../index.js'
 import { createFakeContext, waitFor } from './helpers/fake-ctx.js'
+import { createPanelContext } from './helpers/panel.js'
 
 const fixture = fileURLToPath(new URL('./fixtures/stdio-server.mjs', import.meta.url))
 
 /** Mount the plugin with one stdio server and the policy matrix under test. */
 async function mount(overrides = {}) {
-  const harness = createFakeContext()
+  const harness = createPanelContext()
   await apply(harness.ctx, {
     servers: {
       fix: {
@@ -85,7 +86,7 @@ describe('stdio MCP server', () => {
   })
 
   it('returns status as lossless JSON with no undefined members', async () => {
-    const status = await harness.callTool('mcp_connector_status')
+    const status = await harness.status()
     const walk = (value) => {
       if (Array.isArray(value)) return value.every(walk)
       if (value !== null && typeof value === 'object') {
@@ -98,7 +99,7 @@ describe('stdio MCP server', () => {
   })
 
   it('reports connection state and per-tool policies', async () => {
-    const status = await harness.callTool('mcp_connector_status')
+    const status = await harness.status()
     const [server] = status.servers
     assert.equal(server.name, 'fix')
     assert.equal(server.state, 'connected')
@@ -131,7 +132,7 @@ describe('reconnection', () => {
       assert.deepEqual(value, { content: [{ type: 'text', text: 'bye' }] })
 
       const recovered = await waitFor(async () => {
-        const status = await harness.callTool('mcp_connector_status')
+        const status = await harness.status()
         return status.servers[0].state === 'connected' ? status.servers[0] : false
       }, { timeoutMs: 10_000, what: 'reconnect after the child exited' })
       assert.equal(recovered.serverVersion, 'stdio-fixture 1.0.0')

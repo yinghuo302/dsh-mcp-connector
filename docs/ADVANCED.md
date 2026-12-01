@@ -123,15 +123,15 @@ configured **no-binding/no-effect** statement; do not configure it for a generic
 error field. A recovery probe can make that statement on success. Ambiguous
 retries and already-established history never release the boundary.
 
-`historyTools` receive the fixed manifest, and `mcp_connector_history` reads the
-matching original text in bounded pages. Both require successful capture. This
+`historyTools` receive the fixed manifest after successful capture. The connector
+no longer registers a local `mcp_connector_history` tool, so workflows that need
+that reader must be changed before upgrading. This
 uses the retained completed conversation log, including original exchanges
 shadowed by compaction; it excludes replacement summaries, system prompts,
 private reasoning and tool output. Nontext/missing material and unattributed
-inherited prefixes are explicit gaps. Digests reject changed or missing originals.
-The history sidecar stores references and metadata only. The current limit is
-5,000 manifest items and 100 gaps; a single delivered original is limited to
-256 KiB. Temporary agents cannot export history. Metadata/history require dsh's
+inherited prefixes are explicit gaps. The history sidecar stores references and
+metadata only. The current limit is 5,000 manifest items and 100 gaps.
+Temporary agents cannot export history. Metadata/history require dsh's
 `sessionQuery` and `storageDomain` services.
 
 ### Initialization workflows
@@ -151,7 +151,6 @@ lifecycle:
   startTools: [start_context]
   probe: resume_context
   allowedTools: [initialize_context, process_history, finish_context]
-  localTools: [mcp_connector_history]
   blockedTools: [subagent_fork]
   ready:
     start_context: /ready

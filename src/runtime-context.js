@@ -173,34 +173,4 @@ export async function installRuntimeContext(ctx, connections, allows) {
       })
     }
   }
-  ctx.effect(() => ctx.tools.register({
-    name: 'mcp_connector_history',
-    description: 'Read the frozen completed conversation exchanges used by an enabled MCP service. Only this agent\'s own conversation is accessible. Reads original completed exchanges from the retained conversation log, including originals shadowed by compaction; replacement summaries, system prompts, private reasoning and tool output are excluded. Missing material is explicit. This never approves a remote proposal.',
-    parameters: { type: 'object', properties: { server: { type: 'string' }, offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: 20 } }, required: ['server'], additionalProperties: false },
-    output: { schema: { type: 'object', additionalProperties: true }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
-    async execute(args, exec) {
-      const connection = enabled.find(c => c.entry.name === args.server)
-      if (!connection || !allows(connection, exec?.agent)) fail('history service is unavailable')
-      const record = history(connection, exec.agent), offset = args.offset ?? 0, limit = args.limit ?? 5
-      if (!Number.isSafeInteger(offset) || offset < 0 || offset > record.refs.length || !Number.isSafeInteger(limit) || limit < 1 || limit > 20) fail('invalid history page')
-      const source = record.source ?? record
-      const snapshot = await query.readSession(source.sessionId, exec.signal)
-      if (snapshot.session.id !== source.sessionId || snapshot.session.createdAt !== source.createdAt) fail('history owner changed')
-      const bySeq = new Map(snapshot.events.filter(e => e.seq <= record.through).map(e => [e.seq, e]))
-      const items = []
-      let bytes = 0
-      for (const ref of record.refs.slice(offset, offset + limit)) {
-        const events = ref.sequences.map(seq => bySeq.get(seq))
-        if (events.some(e => e === undefined)) fail('frozen history is no longer available')
-        const content = messages(events).messages, item = record.history.items.find(i => i.itemId === ref.itemId)
-        if (!item || hash(content) !== item.contentDigest) fail('frozen history content changed')
-        const value = { ...item, messages: content }, size = Buffer.byteLength(JSON.stringify(value))
-        if (size > 262144) fail('a history item exceeds the delivery limit')
-        if (items.length && bytes + size > 65536) break
-        items.push(value); bytes += size
-      }
-      const next = offset + items.length
-      return { source: 'completed_conversation_log', offset, nextOffset: next < record.refs.length ? next : null, total: record.refs.length, coverage: record.history.coverage, gaps: record.history.gaps, items }
-    },
-  }), 'mcp-connector: scoped initial history')
 }
