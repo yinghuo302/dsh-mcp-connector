@@ -950,9 +950,7 @@ window.__ModuleLoader__.load({
               className: 'mcx-button mcx-danger',
               disabled,
               'data-commit': true,
-              onClick: () => {
-                if (window.confirm(t('removeConfirm'))) remove()
-              },
+              onClick: remove,
             }, t('remove')))),
         server.expanded
           ? h('div', { className: 'mcx-card-body' },
@@ -1155,6 +1153,7 @@ window.__ModuleLoader__.load({
           servers: current.servers.map(candidate => (candidate.key === key ? { ...candidate, ...next } : candidate)),
         }
         draftRef.current = nextDraft
+        dirtyRef.current = true
         setDraft(nextDraft)
         setDirty(true)
         setNotice(null)
@@ -1178,6 +1177,7 @@ window.__ModuleLoader__.load({
         if (!changed) return
         const nextDraft = { ...current, ...patch }
         draftRef.current = nextDraft
+        dirtyRef.current = true
         setDraft(nextDraft)
         setDirty(true)
         setNotice(null)
@@ -1188,6 +1188,7 @@ window.__ModuleLoader__.load({
         if (current === null) return
         const nextDraft = { ...current, servers: current.servers.filter(candidate => candidate.key !== key) }
         draftRef.current = nextDraft
+        dirtyRef.current = true
         setDraft(nextDraft)
         setDirty(true)
         setNotice(null)
@@ -1201,6 +1202,7 @@ window.__ModuleLoader__.load({
           servers: [...current.servers, { ...serverDraft(`mcp-server-${current.servers.length + 1}`, {}), expanded: true }],
         }
         draftRef.current = nextDraft
+        dirtyRef.current = true
         setDraft(nextDraft)
         setDirty(true)
         setNotice(null)
@@ -1248,7 +1250,10 @@ window.__ModuleLoader__.load({
         if (applied) {
           const current = draftRef.current
           const stillSame = current !== null && same(configFromDraft(current), config)
-          if (stillSame) setDirty(false)
+          if (stillSame) {
+            dirtyRef.current = false
+            setDirty(false)
+          }
           if (lost) setNotice({ tone: 'warn', text: t('statusSaved') })
           const renamed = current !== null && current.servers.some(server => server.name.trim() !== server.originalName)
           if (renamed) {

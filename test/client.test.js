@@ -96,6 +96,14 @@ describe('client module', () => {
     assert.equal(typeof ScopeFields, 'function')
   })
 
+  it('deletes directly and marks the draft dirty before the click commit bubbles', async () => {
+    const source = await readFile(clientPath, 'utf8')
+    assert.doesNotMatch(source, /window\.confirm\s*\(/)
+    assert.match(source, /'data-commit': true,\s*onClick: remove/)
+    assert.match(source, /const removeServer = useCallback\([\s\S]*?draftRef\.current = nextDraft\s+dirtyRef\.current = true\s+setDraft\(nextDraft\)\s+setDirty\(true\)/)
+    assert.match(source, /onClick: event => \{\s*if \(event\.target\?\.closest\?\.\('\[data-commit\]'\) && dirtyRef\.current\) commit\(\)/)
+  })
+
   it('ships a dictionary with identical keys in both languages', async () => {
     const { factory } = await loadClientModule()
     const dictionaries = []
