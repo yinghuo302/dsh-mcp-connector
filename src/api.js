@@ -3,9 +3,8 @@
  *
  * The panel is a Client plugin that renders inside Settings; this module is the
  * Host half it talks to over same-origin HTTP. Every route passes the Host's
- * connection trust fence first, then reads or rewrites the plugin row's config
- * through the ConfigEditor, which persists into the user's profile patch and
- * restarts this plugin so the new server set connects.
+ * connection trust fence first, then reads or writes the user MCP JSON store.
+ * A legacy ConfigEditor fallback remains for callers without a file store.
  *
  * @module dsh-mcp-connector/api
  */
@@ -121,7 +120,7 @@ export function registerApi(ctx, options) {
         res.end()
         return
       }
-      const current = readConfig({ editor, entry, rawConfig })
+      const current = options.store ? { config: options.store.config, editable: true } : readConfig({ editor, entry, rawConfig })
       const registry = ctx.get('workspaceRegistry')
       const workspaces = typeof registry?.list === 'function'
         ? registry.list().map(workspace => ({ id: workspace.id, title: workspace.title, path: workspace.path }))
@@ -160,12 +159,13 @@ export function registerApi(ctx, options) {
         sendJson(res, 400, { ok: false, error: error instanceof Error ? error.message : String(error), kind: 'validation' })
         return
       }
-      if (editor === undefined || entry === undefined) {
+      if (!options.store && (editor === undefined || entry === undefined)) {
         sendJson(res, 409, { ok: false, error: 'This profile has no configuration editor; edit cordis.patch.yml instead.' })
         return
       }
       try {
-        await editor.edit(entry, () => body.config)
+        if (options.store) await options.store.save(body.config)
+        else await editor.edit(entry, () => body.config)
         rawConfig = body.config
         sendJson(res, 200, { ok: true, config: body.config })
       } catch (error) {

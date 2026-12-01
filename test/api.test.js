@@ -4,7 +4,7 @@ import { API_PATHS, registerApi } from '../src/api.js'
 import { createFakeContext, createWebHarness, invokeRoute } from './helpers/fake-ctx.js'
 
 /** Build a plugin-shaped context with the panel services. */
-function harness({ editable = true, rejection = undefined, auth = 'Bearer test', workspaces = [], recovery } = {}) {
+function harness({ editable = true, rejection = undefined, auth = 'Bearer test', workspaces = [], recovery, store } = {}) {
   const entry = { id: 'include:mcp-connector' }
   const web = createWebHarness({ authenticated: auth === 'Bearer test' })
   if (rejection !== undefined) web.connection.requestRejection = () => rejection
@@ -45,6 +45,7 @@ function harness({ editable = true, rejection = undefined, auth = 'Bearer test',
     find,
     logger: { warn() {} },
     recovery,
+    store,
   })
   return { ctx, web, edits, effects, entry }
 }
@@ -120,6 +121,20 @@ describe('management API', () => {
     assert.equal(response.status, 200)
     assert.equal(response.body.ok, true)
     assert.deepEqual(edits, [next])
+  })
+
+  it('uses the file store rather than the profile editor when available', async () => {
+    const saved = []
+    const store = { config: { servers: { old: { command: 'old' } } }, async save(config) { saved.push(config); this.config = config } }
+    const { web, edits } = harness({ store, editable: false })
+    const state = await invokeRoute(web.routes.get(API_PATHS.state))
+    assert.equal(state.body.editable, true)
+    assert.deepEqual(state.body.config, store.config)
+    const next = { servers: { new: { command: 'node' } } }
+    const response = await invokeRoute(web.routes.get(API_PATHS.config), { method: 'POST', body: { config: next } })
+    assert.equal(response.status, 200)
+    assert.deepEqual(saved, [next])
+    assert.deepEqual(edits, [])
   })
 
   it('rejects a malformed body', async () => {

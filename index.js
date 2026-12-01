@@ -26,6 +26,8 @@ import { installTurnContext } from './src/turn-context.js'
 import { installRuntimeContext } from './src/runtime-context.js'
 import { installLifecycle } from './src/lifecycle.js'
 import { installRecovery } from './src/recovery.js'
+import { installFileRuntime, isWithinWorkspace } from './src/file-runtime.js'
+import { resolve } from 'node:path'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'mcp-connector'
@@ -172,6 +174,11 @@ function managementTools({ connections, allows }) {
  * @returns startup readiness after the first connection round settles.
  */
 export async function apply(ctx, config) {
+  if (typeof ctx.plugin !== 'function') return mountConnector(ctx, config)
+  await installFileRuntime(ctx, config, mountConnector)
+}
+
+export async function mountConnector(ctx, config, fileOptions = {}) {
   const normalized = normalizeConfig(config)
   const credentials = ctx.get('credentials')
   const log = createLogger(ctx)
@@ -236,6 +243,13 @@ export async function apply(ctx, config) {
    * @returns true when the server applies there.
    */
   const scopeAllows = (connection, directory) => {
+    const projectRoot = fileOptions.projectNames?.[connection.entry.name]
+    if (projectRoot !== undefined) {
+      if (typeof directory !== 'string') return false
+      const target = resolve(directory)
+      return isWithinWorkspace(projectRoot, target) && !(fileOptions.projectRoots ?? []).some(root =>
+        root !== projectRoot && root.length > projectRoot.length && isWithinWorkspace(projectRoot, root) && isWithinWorkspace(root, target))
+    }
     const scope = connection.entry.scope
     if (scope.mode === 'global') return true
     if (typeof directory !== 'string' || directory === '') return false
@@ -244,15 +258,18 @@ export async function apply(ctx, config) {
   }
 
   // A delegation policy is generic: no server-specific tool names or prompts.
+  const scopedDirectory = (connection, agent) => fileOptions.projectNames?.[connection.entry.name] !== undefined
+    ? agent?.session?.header?.cwd
+    : sessionDirectory(agent ?? {})
   const agentAllows = (connection, agent) => {
-    if (!scopeAllows(connection, sessionDirectory(agent ?? {}))) return false
+    if (!scopeAllows(connection, scopedDirectory(connection, agent))) return false
     if (connection.entry.delegation !== 'deny') return true
     const header = agent?.session?.header
     return header !== undefined && header.origin === undefined
       && (header.delegationDepth === undefined || header.delegationDepth === 0)
   }
 
-  await installLifecycle(ctx, connections, agentAllows, log, (connection, agent) => scopeAllows(connection, sessionDirectory(agent ?? {})))
+  await installLifecycle(ctx, connections, agentAllows, log, (connection, agent) => scopeAllows(connection, scopedDirectory(connection, agent)))
   await installRuntimeContext(ctx, connections, agentAllows)
   await installTurnContext(ctx, connections, agentAllows, log)
   const recovery = await installRecovery(ctx, connections, normalized.recoveries ?? [], agentAllows, log)
@@ -332,7 +349,7 @@ export async function apply(ctx, config) {
   }
 
   // Host half of the browser configuration panel (Settings → MCP connector).
-  registerApi(ctx, { rawConfig: config ?? {}, connections, find, logger: log, recovery })
+  registerApi(ctx, { rawConfig: config ?? {}, connections, find, logger: log, recovery, store: fileOptions.store })
 
   if (connections.length === 0) {
     log.info('no MCP servers configured; add them under "servers" in this plugin\'s config')

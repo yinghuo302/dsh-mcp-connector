@@ -21,6 +21,24 @@ The `0.3.0-rc.2` candidate is a preview; after publication it is selected with `
 
 > You can also run `dsh plugin add @nilzx/dsh-mcp-connector@0.3.0-rc.2` in a terminal. If the page does not appear, reload the browser tab or restart the Harness.
 
+## Configuration files and workspaces
+
+The settings panel saves global servers in `~/.agents/mcp.json` under `mcpServers`. Other top-level keys are preserved; connector-wide options are stored under `dshMcpConnector`. When the file does not exist, the old profile configuration remains in use; the first panel save writes it to the new file. The old profile configuration is not deleted, and the JSON file takes precedence whenever it exists.
+
+Add project-specific servers in the workspace root's `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "example": { "command": "npx", "args": ["-y", "example-mcp-server"], "env": { "TOKEN": "${TOKEN}" } }
+  }
+}
+```
+
+The common `type` values `stdio`, `http`, `streamable-http`, and `sse` are supported, as are the connector's `transport` and other server options. `${TOKEN}` means `${env:TOKEN}`; credentials still use `${credential:NAME}`. Project commands default to the workspace root, and relative `cwd` is resolved from that root. Workspace files are read-only in the panel, which edits only global settings. Changes normally reconnect within two seconds. Registered workspaces, the process directory, and projects of active sessions are discovered; project ownership follows the original session directory, not a later working-directory change. Project server names gain a stable path-hash prefix, so names may be reused in different projects or globally; project tools are available only to sessions in that project.
+
+**Security:** `.mcp.json` can start local commands. Servers in every discovered workspace may start, not just the currently displayed one; enable this plugin only for trusted projects. Configuration changes rebuild connections and can interrupt in-flight MCP calls.
+
 ## Add a server
 
 Open **Settings → MCP connector** and choose **Add server**:
