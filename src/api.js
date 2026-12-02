@@ -10,12 +10,15 @@
  */
 
 import { normalizeConfig } from './config.js'
+import { createSkillManager } from './skill-manager.js'
 
 /** Route paths owned by the panel. */
 export const API_PATHS = Object.freeze({
   state: '/mcp-connector/api/state',
   config: '/mcp-connector/api/config',
   action: '/mcp-connector/api/action',
+  skills: '/mcp-connector/api/skills',
+  skillToggle: '/mcp-connector/api/skills/toggle',
 })
 
 /** Upper bound for one request body; the panel sends small JSON documents. */
@@ -89,6 +92,7 @@ export function registerApi(ctx, options) {
   const editor = ctx.get('configEditor')
   const entry = ctx.fiber?.entry
   const { connections, find, logger } = options
+  const skillManager = options.skillManager ?? createSkillManager(ctx)
   let rawConfig = options.rawConfig
 
   /**
@@ -175,6 +179,30 @@ export function registerApi(ctx, options) {
       }
     },
   }), 'mcp-connector: POST config')
+
+  ctx.effect(() => webServer.register({
+    kind: 'exact', path: API_PATHS.skills,
+    handler: async (req, res) => {
+      if (rejected(req, res)) return
+      if (req.method !== 'GET') { res.statusCode = 405; res.setHeader('allow', 'GET'); res.end(); return }
+      try { sendJson(res, 200, { ok: true, ...await skillManager.list() }) }
+      catch (error) { sendJson(res, 500, { ok: false, error: error instanceof Error ? error.message : String(error) }) }
+    },
+  }), 'mcp-connector: GET skills')
+
+  ctx.effect(() => webServer.register({
+    kind: 'exact', path: API_PATHS.skillToggle,
+    handler: async (req, res) => {
+      if (rejected(req, res)) return
+      if (req.method !== 'POST') { res.statusCode = 405; res.setHeader('allow', 'POST'); res.end(); return }
+      const body = await readJson(req)
+      if (!body || typeof body.id !== 'string' || typeof body.enabled !== 'boolean' || typeof body.version !== 'string') {
+        sendJson(res, 400, { ok: false, error: 'Expected { id, enabled, version }.' }); return
+      }
+      try { sendJson(res, 200, { ok: true, skill: await skillManager.toggle(body.id, body.enabled, body.version) }) }
+      catch (error) { sendJson(res, 409, { ok: false, error: error instanceof Error ? error.message : String(error) }) }
+    },
+  }), 'mcp-connector: POST skill toggle')
 
   ctx.effect(() => webServer.register({
     kind: 'exact',

@@ -41,6 +41,12 @@ Upgrading does not rewrite hashed tool names in old sessions; permission rules m
 
 **Security:** `.mcp.json` can start local commands. Servers in every discovered workspace may start, not just the currently displayed one; enable this plugin only for trusted projects. Configuration changes rebuild connections and can interrupt in-flight MCP calls.
 
+## Skills management
+
+Open **Skills** on the same **MCP & Skills** settings page to list directory-bundle `SKILL.md` and flat `.md` skills in `~/.dsh/skills` and `~/.agents/skills`. Default roots honor `DSH_HOME` and `DSH_AGENTS_HOME`. Same-name files are shown separately; DSH resolves the effective skill by its normal source precedence. Project, bundled and custom roots are not included in this user-directory view.
+
+The switch writes `disable-model-invocation` in the skill file, hiding it from the model without changing `user-invocable`; a disabled skill may therefore still be manually invoked. The DSH filesystem provider updates its catalog after detecting the edit, but previously loaded session history is not erased. Ambiguous or unsupported frontmatter is read-only and must be edited manually. A symlinked entry updates its target file. The DSH filesystem skill provider must be active for file changes to affect available skills.
+
 ## Add a server
 
 Open **Settings → MCP connector** and choose **Add server**:

@@ -22,6 +22,8 @@ window.__ModuleLoader__.load({
     const STATE_URL = '/mcp-connector/api/state'
     const CONFIG_URL = '/mcp-connector/api/config'
     const ACTION_URL = '/mcp-connector/api/action'
+    const SKILLS_URL = '/mcp-connector/api/skills'
+    const SKILL_TOGGLE_URL = '/mcp-connector/api/skills/toggle'
     const POLICIES = ['allow', 'ask', 'deny', 'off']
     const SERVER_NAME = /^[A-Za-z0-9_-]{1,32}$/
 
@@ -30,7 +32,19 @@ window.__ModuleLoader__.load({
     /* ------------------------------------------------------------------ */
 
     const en = {
-      title: 'MCP connector',
+      title: 'MCP & Skills',
+      tabMcp: 'MCP servers',
+      tabSkills: 'Skills',
+      skillTitle: 'Skills',
+      skillDescription: 'Manage user skills from the DSH and Agents directories. Turning a skill off hides it from the model; manual invocation follows the skill’s own user-invocable setting. DSH resolves duplicate names by source priority.',
+      skillSourceDsh: 'DSH user skills',
+      skillSourceAgents: 'Agents user skills',
+      skillEmpty: 'No skills found in the two user directories.',
+      skillToggle: 'Allow model invocation',
+      skillReadonly: 'Cannot safely edit this skill; edit its file manually.',
+      skillRefresh: 'Refresh skills',
+      skillLoading: 'Loading skills…',
+      skillError: 'Could not update skills',
       subtitle: 'Connect MCP servers and decide what each tool may do. Tools reach the agent as mcp__<server>__<tool>.',
       subTabConfig: 'Connection',
       subTabTools: 'Permissions',
@@ -151,7 +165,19 @@ window.__ModuleLoader__.load({
     }
 
     const zh = {
-      title: 'MCP 连接器',
+      title: 'MCP 与 Skills',
+      tabMcp: 'MCP 服务器',
+      tabSkills: 'Skills',
+      skillTitle: 'Skills',
+      skillDescription: '管理 DSH 和 Agents 用户目录中的技能。关闭后模型不能发现或调用该技能；用户手动调用仍由技能自身的 user-invocable 设置决定。同名技能按 DSH 来源优先级解析。',
+      skillSourceDsh: 'DSH 用户技能',
+      skillSourceAgents: 'Agents 用户技能',
+      skillEmpty: '两个用户目录中均未发现技能。',
+      skillToggle: '允许模型调用',
+      skillReadonly: '无法安全修改此技能，请手动编辑文件。',
+      skillRefresh: '刷新技能',
+      skillLoading: '正在加载技能…',
+      skillError: '无法更新技能',
       subtitle: '连接 MCP 服务器，并决定每个工具能做什么。工具会以 mcp__<服务器>__<工具> 的形式提供给智能体。',
       subTabConfig: '连接',
       subTabTools: '权限',
@@ -1421,6 +1447,73 @@ window.__ModuleLoader__.load({
                 h('button', { type: 'button', className: 'mcx-button', disabled: saving, onClick: addServer }, `+ ${t('addServer')}`))))
     }
 
+    /** User skill files share the existing settings page with MCP. */
+    function SkillsPanel({ t }) {
+      const [items, setItems] = useState(null)
+      const [error, setError] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const busyRef = useRef(false)
+      const loadRevision = useRef(0)
+      const load = useCallback(async () => {
+        const revision = ++loadRevision.current
+        try {
+          const state = await api(SKILLS_URL)
+          if (revision !== loadRevision.current) return
+          setItems(state.skills ?? [])
+          setError(null)
+        } catch (err) {
+          if (revision === loadRevision.current) setError(err instanceof Error ? err.message : String(err))
+        }
+      }, [])
+      useEffect(() => {
+        void load()
+        const timer = setInterval(() => { if (!busyRef.current) void load() }, 8000)
+        return () => clearInterval(timer)
+      }, [load])
+      const toggle = useCallback(async (item, enabled) => {
+        if (busyRef.current) return
+        busyRef.current = true
+        setBusy(true)
+        try {
+          await api(SKILL_TOGGLE_URL, { method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: item.id, enabled, version: item.version }) })
+          await load()
+        } catch (err) {
+          await load()
+          setError(err instanceof Error ? err.message : String(err))
+        } finally { busyRef.current = false; setBusy(false) }
+      }, [load])
+      return h('div', { className: 'mcx' },
+        h('h3', { className: 'mcx-title' }, t('skillTitle')),
+        h('p', { className: 'mcx-subtitle' }, t('skillDescription')),
+        h('div', { className: 'mcx-head-actions' },
+          h('button', { type: 'button', className: 'mcx-button', disabled: busy, onClick: () => { void load() } }, t('skillRefresh'))),
+        error ? h('p', { className: 'mcx-error-text', role: 'alert' }, `${t('skillError')}: ${error}`) : null,
+        items === null ? (error ? null : h('p', { className: 'mcx-hint' }, t('skillLoading')))
+          : items.length === 0 ? h('p', { className: 'mcx-hint' }, t('skillEmpty'))
+            : h('div', { className: 'mcx-stack' }, items.map(item => h('section', { className: 'mcx-options', key: item.id },
+              h('div', { className: 'mcx-head' },
+                h('div', { className: 'mcx-card-title' },
+                  h('span', { className: 'mcx-name' }, item.name),
+                  h('span', { className: 'mcx-meta-text' }, t(item.source === 'user-dsh' ? 'skillSourceDsh' : 'skillSourceAgents'))),
+                h(Check, { checked: item.enabled, disabled: busy || !item.editable,
+                  label: t('skillToggle'), onChange: enabled => { void toggle(item, enabled) } })),
+              item.description ? h('p', { className: 'mcx-hint' }, item.description) : null,
+              item.path ? h('p', { className: 'mcx-meta-text' }, item.path) : null,
+              !item.editable ? h('p', { className: 'mcx-error-text' }, item.error ?? t('skillReadonly')) : null))))
+    }
+
+    function CapabilityPanel({ t, ...props }) {
+      const [tab, setTab] = useState('mcp')
+      return h('div', null, h('style', {}, CSS),
+        h('div', { className: 'mcx-subtabs', role: 'tablist' },
+          ['mcp', 'skills'].map(id => h('button', { key: id, type: 'button', role: 'tab',
+            'aria-selected': tab === id, className: `mcx-subtab${tab === id ? ' mcx-subtab-active' : ''}`,
+            onClick: () => setTab(id) }, t(id === 'mcp' ? 'tabMcp' : 'tabSkills')))),
+        h('div', { hidden: tab !== 'mcp' }, h(Panel, { ...props, t })),
+        h('div', { hidden: tab !== 'skills' }, h(SkillsPanel, { t })))
+    }
+
     /**
      * Wrap the page so its copy follows the Host language even when the slot
      * does not inject a translator: the locale service is subscribed here.
@@ -1433,7 +1526,7 @@ window.__ModuleLoader__.load({
         return locale.subscribe(() => setRevision(revision => revision + 1))
       }, [locale])
       const t = useMemo(() => (typeof locale?.bind === 'function' ? locale.bind(NS) : key => key), [locale])
-      return h(Panel, { ...props, t })
+      return h(CapabilityPanel, { ...props, t })
     }
 
     return {

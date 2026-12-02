@@ -104,6 +104,14 @@ describe('client module', () => {
     assert.match(source, /onClick: event => \{\s*if \(event\.target\?\.closest\?\.\('\[data-commit\]'\) && dirtyRef\.current\) commit\(\)/)
   })
 
+  it('places skills and MCP in one settings section with a versioned toggle', async () => {
+    const source = await readFile(clientPath, 'utf8')
+    assert.match(source, /function CapabilityPanel\(/)
+    assert.match(source, /\['mcp', 'skills'\]/)
+    assert.match(source, /h\(SkillsPanel, \{ t \}\)/)
+    assert.match(source, /JSON\.stringify\(\{ id: item\.id, enabled, version: item\.version \}\)/)
+  })
+
   it('ships a dictionary with identical keys in both languages', async () => {
     const { factory } = await loadClientModule()
     const dictionaries = []

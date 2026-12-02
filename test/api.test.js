@@ -4,7 +4,7 @@ import { API_PATHS, registerApi } from '../src/api.js'
 import { createFakeContext, createWebHarness, invokeRoute } from './helpers/fake-ctx.js'
 
 /** Build a plugin-shaped context with the panel services. */
-function harness({ editable = true, rejection = undefined, auth = 'Bearer test', workspaces = [], recovery, store } = {}) {
+function harness({ editable = true, rejection = undefined, auth = 'Bearer test', workspaces = [], recovery, store, skillManager } = {}) {
   const entry = { id: 'include:mcp-connector' }
   const web = createWebHarness({ authenticated: auth === 'Bearer test' })
   if (rejection !== undefined) web.connection.requestRejection = () => rejection
@@ -46,11 +46,25 @@ function harness({ editable = true, rejection = undefined, auth = 'Bearer test',
     logger: { warn() {} },
     recovery,
     store,
+    skillManager,
   })
   return { ctx, web, edits, effects, entry }
 }
 
 describe('management API', () => {
+  it('protects skill list and toggle and validates inputs', async () => {
+    const calls = []
+    const skillManager = { list: async () => ({ skills: [{ id: 'x' }] }), toggle: async (...args) => { calls.push(args); return { id: args[0], enabled: args[1] } } }
+    const denied = harness({ auth: 'none', skillManager })
+    assert.equal((await invokeRoute(denied.web.routes.get(API_PATHS.skills))).status, 401)
+    assert.equal((await invokeRoute(denied.web.routes.get(API_PATHS.skillToggle), { method: 'POST', body: { id: 'x', enabled: false, version: 'v' } })).status, 401)
+    const { web } = harness({ skillManager })
+    assert.deepEqual((await invokeRoute(web.routes.get(API_PATHS.skills))).body.skills, [{ id: 'x' }])
+    assert.equal((await invokeRoute(web.routes.get(API_PATHS.skillToggle), { method: 'POST', body: { id: 'x', enabled: 'false', version: 'v' } })).status, 400)
+    const toggled = await invokeRoute(web.routes.get(API_PATHS.skillToggle), { method: 'POST', body: { id: 'x', enabled: false, version: 'v' } })
+    assert.equal(toggled.status, 200)
+    assert.deepEqual(calls, [['x', false, 'v']])
+  })
   it('keeps recovery inspection and retry behind the private host fence', async () => {
     const calls = [], recovery = { inspect: async (...args) => (calls.push(args), { sessionId: args[1], expected: {} }),
       run: async () => { calls.push('retry') }, status: () => ({ blockedSessions: [] }) }
