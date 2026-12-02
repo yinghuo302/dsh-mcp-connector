@@ -40,6 +40,7 @@ jobs:
       - name: Run complete suite with real host modules (no skips)
         run: |
           set -o pipefail
+          export DSH_NODE_MODULES="$RUNNER_TEMP/host/node_modules"
           export DSH_CORDIS_MODULE="$RUNNER_TEMP/host/node_modules/@deepseek-ai/cordis/lib/index.js"
           export DSH_SESSION_ADMISSION_MODULE="$RUNNER_TEMP/admission/session/index.js"
           export DSH_SESSION_MODULE="$RUNNER_TEMP/host/node_modules/@deepseek-ai/dsh-session/lib/index.js"

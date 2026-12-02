@@ -41,6 +41,12 @@ Upgrading does not rewrite hashed tool names in old sessions; permission rules m
 
 **Security:** `.mcp.json` can start local commands. Servers in every discovered workspace may start, not just the currently displayed one; enable this plugin only for trusted projects. Configuration changes rebuild connections and can interrupt in-flight MCP calls.
 
+## Shared AGENTS.md
+
+In addition to the `$DSH_HOME/AGENTS.md` and workspace instructions loaded by DSH itself, this plugin checks `~/.agents/AGENTS.md` at each session model step (or `AGENTS.md` under `DSH_AGENTS_HOME` when set). A nonempty file is injected as user-level context, not an override of system, developer, or direct user instructions; more specific workspace guidance takes precedence. DSH's existing instruction discovery is unchanged.
+
+The same content is not repeated in the visible session history. Edits and removal generate an update or removal notice at the next model step; already recorded history is not physically erased. Files are read as UTF-8, bounded to 64 KiB with a truncation notice; read errors retain the previous context and log a warning. This plugin does not create or modify the file.
+
 ## Skills management
 
 Open **Skills** on the same **MCP & Skills** settings page to list directory-bundle `SKILL.md` and flat `.md` skills in `~/.dsh/skills` and `~/.agents/skills`. Default roots honor `DSH_HOME` and `DSH_AGENTS_HOME`. Same-name files are shown separately; DSH resolves the effective skill by its normal source precedence. Project, bundled and custom roots are not included in this user-directory view.

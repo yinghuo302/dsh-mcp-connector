@@ -26,6 +26,7 @@ import { installRuntimeContext } from './src/runtime-context.js'
 import { installLifecycle } from './src/lifecycle.js'
 import { installRecovery } from './src/recovery.js'
 import { installFileRuntime, isWithinWorkspace } from './src/file-runtime.js'
+import { installAgentsInstructions } from './src/agents-instructions.js'
 import { resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 
@@ -66,6 +67,7 @@ function delay(ms) {
  * @returns startup readiness after the first connection round settles.
  */
 export async function apply(ctx, config) {
+  installAgentsInstructions(ctx, { logger: createLogger(ctx) })
   if (typeof ctx.plugin !== 'function') return mountConnector(ctx, config)
   await installFileRuntime(ctx, config, mountConnector)
 }
