@@ -128,6 +128,16 @@ describe('client module', () => {
     assert.match(source, /overLimit \? h\('p', \{ className: 'mcx-error-text mcx-doc-error'/)
   })
 
+  it('requires an inline confirmation and protects unsaved drafts before deletion', async () => {
+    const source = await readFile(clientPath, 'utf8')
+    assert.doesNotMatch(source, /window\.confirm\s*\(/)
+    assert.match(source, /confirmDelete === selected/)
+    assert.match(source, /saving !== null \|\| !doc\.exists \|\| doc\.dirty/)
+    assert.match(source, /action: 'delete', id: doc\.id, version: doc\.version, identity: doc\.identity, pathVersion: doc\.pathVersion/)
+    assert.match(source, /t\('agentsDeleteCancel'\)/)
+    assert.match(source, /t\('agentsDeleteNow'\)/)
+  })
+
   it('ships a dictionary with identical keys in both languages', async () => {
     const { factory } = await loadClientModule()
     const dictionaries = []

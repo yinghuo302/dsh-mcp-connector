@@ -56,10 +56,12 @@ describe('management API', () => {
   it('guards AGENTS.md reads and writes with the host trust fence', async () => {
     const calls = []
     const agentsDocuments = { async read(id) { calls.push(['read', id]); return { id, content: 'test', version: 'v1', identity: 'id' } },
-      async save(...args) { calls.push(['save', ...args]); return { id: args[0], content: args[1], version: 'v2' } } }
+      async save(...args) { calls.push(['save', ...args]); return { id: args[0], content: args[1], version: 'v2' } },
+      async remove(...args) { calls.push(['remove', ...args]); return { id: args[0], exists: false } } }
     const denied = harness({ auth: 'none', agentsDocuments }), deniedRoute = denied.web.routes.get(API_PATHS.agentsDocuments)
     assert.equal((await invokeRoute(deniedRoute)).status, 401)
     assert.equal((await invokeRoute(deniedRoute, { method: 'POST', body: { id: 'dsh', content: 'secret', version: 'v1', identity: 'id' } })).status, 401)
+    assert.equal((await invokeRoute(deniedRoute, { method: 'POST', body: { action: 'delete', id: 'dsh', version: 'v1', identity: 'id', pathVersion: 'p' } })).status, 401)
     assert.deepEqual(calls, [])
     const { web } = harness({ agentsDocuments }), route = web.routes.get(API_PATHS.agentsDocuments)
     const state = await invokeRoute(route)
@@ -67,6 +69,20 @@ describe('management API', () => {
     assert.equal((await invokeRoute(route, { method: 'POST', body: { id: '../other', content: 'x', version: null, identity: 'id' } })).status, 400)
     const saved = await invokeRoute(route, { method: 'POST', body: { id: 'agents', content: 'new', version: 'v1', identity: 'id' } })
     assert.equal(saved.status, 200); assert.deepEqual(calls.at(-1), ['save', 'agents', 'new', 'v1', 'id'])
+    assert.equal((await invokeRoute(route, { method: 'POST', body: { action: 'delete', id: '../other', version: 'v1', identity: 'id', pathVersion: 'p' } })).status, 400)
+    assert.equal((await invokeRoute(route, { method: 'POST', body: { action: 'delete', id: 'dsh', version: 'v1', identity: 'id' } })).status, 400)
+    const removed = await invokeRoute(route, { method: 'POST', body: { action: 'delete', id: 'dsh', version: 'v1', identity: 'id', pathVersion: 'p' } })
+    assert.equal(removed.status, 200); assert.equal(removed.body.document.exists, false)
+    assert.deepEqual(calls.at(-1), ['remove', 'dsh', 'v1', 'id', 'p'])
+  })
+  it('returns deletion conflicts without falling back to another deletion method', async () => {
+    let attempts = 0
+    const agentsDocuments = { async remove() { attempts++; throw Error('AGENTS.md changed; reload') } }
+    const { web } = harness({ agentsDocuments })
+    const response = await invokeRoute(web.routes.get(API_PATHS.agentsDocuments), { method: 'POST', body: { action: 'delete', id: 'agents', version: 'v', identity: 'i', pathVersion: 'p' } })
+    assert.equal(response.status, 409)
+    assert.match(response.body.error, /changed/)
+    assert.equal(attempts, 1)
   })
   it('reports one inaccessible AGENTS.md without hiding the other', async () => {
     const agentsDocuments = { async read(id) { if (id === 'dsh') throw Error('permission denied'); return { id, content: 'ok' } } }

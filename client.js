@@ -41,6 +41,13 @@ window.__ModuleLoader__.load({
       agentsShared: 'Shared agent instructions',
       agentsSave: 'Save',
       agentsCreate: 'Create file',
+      agentsDelete: 'Delete file',
+      agentsDeleteUnavailable: 'This filesystem cannot safely identify the file for deletion.',
+      agentsDeleting: 'Deleting…',
+      agentsDeleteConfirm: 'Delete permanently? A symbolic link is removed without deleting its target.',
+      agentsDeleteNow: 'Confirm deletion',
+      agentsDeleteCancel: 'Cancel',
+      agentsDeleteError: 'Could not delete the file',
       agentsReload: 'Reload files',
       agentsDiscard: 'Discard draft',
       agentsSaved: 'Saved',
@@ -186,6 +193,13 @@ window.__ModuleLoader__.load({
       agentsShared: '共享智能体指令',
       agentsSave: '保存',
       agentsCreate: '创建文件',
+      agentsDelete: '删除文件',
+      agentsDeleteUnavailable: '当前文件系统无法安全识别删除目标。',
+      agentsDeleting: '删除中…',
+      agentsDeleteConfirm: '确定永久删除？若为软链接，仅删除链接，不删除目标。',
+      agentsDeleteNow: '确认删除',
+      agentsDeleteCancel: '取消',
+      agentsDeleteError: '删除失败',
       agentsReload: '重新加载文件',
       agentsDiscard: '放弃草稿',
       agentsSaved: '已保存',
@@ -1551,6 +1565,7 @@ window.__ModuleLoader__.load({
       const [loadError, setLoadError] = useState(null)
       const [loading, setLoading] = useState(false)
       const [saving, setSaving] = useState(null)
+      const [confirmDelete, setConfirmDelete] = useState(null)
       const initialized = useRef(false)
       const loadingRef = useRef(false)
       const savingRef = useRef(false)
@@ -1558,6 +1573,7 @@ window.__ModuleLoader__.load({
       const load = useCallback(async () => {
         if (loadingRef.current) return
         loadingRef.current = true
+        setConfirmDelete(null)
         const revision = ++revisionRef.current
         setLoading(true)
         try {
@@ -1590,6 +1606,22 @@ window.__ModuleLoader__.load({
           setDocuments(current => ({ ...current, [doc.id]: { ...current[doc.id], saveError: error instanceof Error ? error.message : String(error) } }))
         } finally { savingRef.current = false; setSaving(null) }
       }, [])
+      const remove = useCallback(async doc => {
+        if (savingRef.current || doc.dirty) return
+        savingRef.current = true
+        revisionRef.current++
+        setSaving(doc.id)
+        try {
+          const result = await api(AGENTS_DOCUMENTS_URL, { method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ action: 'delete', id: doc.id, version: doc.version, identity: doc.identity, pathVersion: doc.pathVersion }) })
+          const removed = result.document
+          setDocuments(current => ({ ...current, [doc.id]: { ...removed, draft: removed.content, dirty: false, saveError: null } }))
+          setConfirmDelete(null)
+        } catch (error) {
+          setDocuments(current => ({ ...current, [doc.id]: { ...current[doc.id], deleteError: error instanceof Error ? error.message : String(error) } }))
+          setConfirmDelete(null)
+        } finally { savingRef.current = false; setSaving(null) }
+      }, [])
       const dirty = Object.values(documents ?? {}).some(doc => doc.dirty)
       const doc = documents?.[selected]
       const label = t(selected === 'dsh' ? 'agentsDsh' : 'agentsShared')
@@ -1608,7 +1640,7 @@ window.__ModuleLoader__.load({
                 return h('button', { key: id, type: 'button', role: 'tab', 'aria-selected': selected === id,
                   'aria-label': modified ? `${name} — ${t('agentsDirty')}` : name,
                   className: `mcx-file-tab${selected === id ? ' mcx-file-tab-active' : ''}${modified ? ' mcx-file-tab-dirty' : ''}`,
-                  onClick: () => setSelected(id) }, name)
+                  onClick: () => { setConfirmDelete(null); setSelected(id) } }, name)
               })),
             !doc ? null : doc.error
               ? h('p', { className: 'mcx-error-text', role: 'alert' }, doc.error)
@@ -1616,17 +1648,27 @@ window.__ModuleLoader__.load({
                 h('div', { className: 'mcx-doc-head' },
                   h('span', { className: 'mcx-doc-path', title: doc.path }, doc.path),
                   h('span', { className: `mcx-save-state${doc.dirty ? ' mcx-save-dirty' : ''}` },
-                    saving === selected ? t('statusSaving') : t(doc.dirty ? 'agentsDirty' : doc.exists ? 'agentsSaved' : 'agentsNotCreated'))),
+                    saving === selected ? t(confirmDelete === selected ? 'agentsDeleting' : 'statusSaving') : t(doc.dirty ? 'agentsDirty' : doc.exists ? 'agentsSaved' : 'agentsNotCreated'))),
                 h('textarea', { id: `mcx-agents-${selected}`, className: 'mcx-input mcx-mono mcx-textarea mcx-agents-editor',
                   'aria-label': label, value: doc.draft, disabled: saving !== null, spellCheck: false,
                   onChange: event => { const draft = event.target.value; const id = selected; setDocuments(current => ({ ...current,
-                    [id]: { ...current[id], draft, dirty: draft !== current[id].content, saveError: null } })) } }),
+                    [id]: { ...current[id], draft, dirty: draft !== current[id].content, saveError: null, deleteError: null } })) } }),
                 h('div', { className: 'mcx-doc-footer' },
                   h('button', { type: 'button', className: 'mcx-button', disabled: saving !== null || overLimit || (!doc.dirty && doc.exists), onClick: () => { void save(doc) } }, t(doc.exists ? 'agentsSave' : 'agentsCreate')),
                   h('button', { type: 'button', className: 'mcx-button', disabled: saving !== null || !doc.dirty,
-                    onClick: () => { const id = selected; setDocuments(current => ({ ...current, [id]: { ...current[id], draft: current[id].content, dirty: false, saveError: null } })) } }, t('agentsDiscard'))),
+                    onClick: () => { const id = selected; setDocuments(current => ({ ...current, [id]: { ...current[id], draft: current[id].content, dirty: false, saveError: null } })) } }, t('agentsDiscard')),
+                  h('span', { className: 'mcx-doc-spacer' }),
+                  h('button', { type: 'button', className: 'mcx-button mcx-danger', disabled: saving !== null || !doc.exists || doc.dirty || loading || typeof doc.pathVersion !== 'string' || confirmDelete === selected,
+                    title: doc.exists && typeof doc.pathVersion !== 'string' ? t('agentsDeleteUnavailable') : undefined,
+                    onClick: () => setConfirmDelete(selected) }, t('agentsDelete'))),
+                confirmDelete === selected ? h('div', { className: 'mcx-doc-footer', role: 'group', 'aria-label': t('agentsDeleteConfirm') },
+                  h('span', { className: 'mcx-hint' }, t('agentsDeleteConfirm')),
+                  h('span', { className: 'mcx-doc-spacer' }),
+                  h('button', { type: 'button', className: 'mcx-button', disabled: saving !== null, onClick: () => setConfirmDelete(null) }, t('agentsDeleteCancel')),
+                  h('button', { type: 'button', className: 'mcx-button mcx-danger', disabled: saving !== null || doc.dirty || loading, onClick: () => { void remove(doc) } }, t('agentsDeleteNow'))) : null,
                 overLimit ? h('p', { className: 'mcx-error-text mcx-doc-error', role: 'alert' }, t('agentsLimit')) : null,
-                doc.saveError ? h('p', { className: 'mcx-error-text mcx-doc-error', role: 'alert' }, `${t('agentsSaveError')}: ${doc.saveError}`) : null)))
+                doc.saveError ? h('p', { className: 'mcx-error-text mcx-doc-error', role: 'alert' }, `${t('agentsSaveError')}: ${doc.saveError}`) : null,
+                doc.deleteError ? h('p', { className: 'mcx-error-text mcx-doc-error', role: 'alert' }, `${t('agentsDeleteError')}: ${doc.deleteError}`) : null)))
     }
 
     function CapabilityPanel({ t, ...props }) {

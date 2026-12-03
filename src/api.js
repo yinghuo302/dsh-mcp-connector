@@ -197,7 +197,15 @@ export function registerApi(ctx, options) {
       }
       if (req.method === 'POST') {
         const body = await readJson(req)
-        if (!body || !['dsh', 'agents'].includes(body.id) || typeof body.content !== 'string'
+        if (body?.action === 'delete') {
+          if (!['dsh', 'agents'].includes(body.id) || typeof body.version !== 'string' || typeof body.identity !== 'string' || typeof body.pathVersion !== 'string') {
+            sendJson(res, 400, { ok: false, error: 'Expected { action, id, version, identity, pathVersion }.' }); return
+          }
+          try { sendJson(res, 200, { ok: true, document: await agentsDocuments.remove(body.id, body.version, body.identity, body.pathVersion) }) }
+          catch (error) { sendJson(res, 409, { ok: false, error: error instanceof Error ? error.message : String(error) }) }
+          return
+        }
+        if (!body || body.action !== undefined || !['dsh', 'agents'].includes(body.id) || typeof body.content !== 'string'
           || !(body.version === null || typeof body.version === 'string') || typeof body.identity !== 'string') {
           sendJson(res, 400, { ok: false, error: 'Expected { id, content, version, identity }.' }); return
         }
