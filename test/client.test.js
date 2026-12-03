@@ -115,6 +115,19 @@ describe('client module', () => {
     assert.match(source, /JSON\.stringify\(\{ id: item\.id, enabled, version: item\.version \}\)/)
   })
 
+  it('keeps the settings concise and gives AGENTS.md a wide editor', async () => {
+    const source = await readFile(clientPath, 'utf8')
+    for (const key of ['subtitle', 'skillDescription', 'agentsDescription', 'agentsRefreshHint', 'agentsMissing']) {
+      assert.doesNotMatch(source, new RegExp(`t\\('${key}'\\)`))
+    }
+    assert.match(source, /className: 'mcx mcx--wide'/)
+    assert.match(source, /height: clamp\(320px, 52vh, 680px\)/)
+    assert.match(source, /const \[selected, setSelected\] = useState\('dsh'\)/)
+    assert.match(source, /existing\?\.dirty \? existing/)
+    assert.match(source, /disabled: loading \|\| saving !== null \|\| dirty/)
+    assert.match(source, /overLimit \? h\('p', \{ className: 'mcx-error-text mcx-doc-error'/)
+  })
+
   it('ships a dictionary with identical keys in both languages', async () => {
     const { factory } = await loadClientModule()
     const dictionaries = []

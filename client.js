@@ -37,11 +37,8 @@ window.__ModuleLoader__.load({
       tabMcp: 'MCP servers',
       tabSkills: 'Skills',
       tabAgents: 'AGENTS.md',
-      agentsTitle: 'User instructions',
-      agentsDescription: 'View and edit the two user-level AGENTS.md files. Changes can affect agent behavior across workspaces.',
       agentsDsh: 'DSH instructions',
       agentsShared: 'Shared agent instructions',
-      agentsMissing: 'This file does not exist yet. Saving will create it.',
       agentsSave: 'Save',
       agentsCreate: 'Create file',
       agentsReload: 'Reload files',
@@ -52,10 +49,8 @@ window.__ModuleLoader__.load({
       agentsLoading: 'Loading instructions…',
       agentsLoadError: 'Could not load instructions',
       agentsSaveError: 'Could not save; your draft is retained',
-      agentsLimit: 'Maximum size: 256 KiB. Shared instructions use at most 64 KiB in context.',
-      agentsRefreshHint: 'Shared instructions update at the next model step. DSH instructions refresh according to DSH’s own instruction loader.',
+      agentsLimit: 'The text is too large to save.',
       skillTitle: 'Skills',
-      skillDescription: 'Manage user skills from the DSH and Agents directories. Turning a skill off hides it from the model; manual invocation follows the skill’s own user-invocable setting. DSH resolves duplicate names by source priority.',
       skillSourceDsh: 'DSH user skills',
       skillSourceAgents: 'Agents user skills',
       skillEmpty: 'No skills found in the two user directories.',
@@ -64,7 +59,6 @@ window.__ModuleLoader__.load({
       skillRefresh: 'Refresh skills',
       skillLoading: 'Loading skills…',
       skillError: 'Could not update skills',
-      subtitle: 'Connect MCP servers and decide what each tool may do. Tools reach the agent as mcp__<server>__<tool>.',
       subTabConfig: 'Connection',
       subTabTools: 'Permissions',
       subTabScope: 'Other',
@@ -188,11 +182,8 @@ window.__ModuleLoader__.load({
       tabMcp: 'MCP 服务器',
       tabSkills: 'Skills',
       tabAgents: 'AGENTS.md',
-      agentsTitle: '用户指令',
-      agentsDescription: '查看和修改两个用户级 AGENTS.md 文件。修改会影响多个工作区中的智能体行为。',
       agentsDsh: 'DSH 用户指令',
       agentsShared: '共享智能体指令',
-      agentsMissing: '文件尚不存在，保存时将创建。',
       agentsSave: '保存',
       agentsCreate: '创建文件',
       agentsReload: '重新加载文件',
@@ -203,10 +194,8 @@ window.__ModuleLoader__.load({
       agentsLoading: '正在加载指令…',
       agentsLoadError: '无法加载指令',
       agentsSaveError: '保存失败；草稿已保留',
-      agentsLimit: '文件最多 256 KiB；共享指令最多读取 64 KiB 到上下文。',
-      agentsRefreshHint: '共享指令在下一次模型步骤更新；DSH 指令遵循 DSH 自身的刷新机制。',
+      agentsLimit: '文本过长，无法保存。',
       skillTitle: 'Skills',
-      skillDescription: '管理 DSH 和 Agents 用户目录中的技能。关闭后模型不能发现或调用该技能；用户手动调用仍由技能自身的 user-invocable 设置决定。同名技能按 DSH 来源优先级解析。',
       skillSourceDsh: 'DSH 用户技能',
       skillSourceAgents: 'Agents 用户技能',
       skillEmpty: '两个用户目录中均未发现技能。',
@@ -215,7 +204,6 @@ window.__ModuleLoader__.load({
       skillRefresh: '刷新技能',
       skillLoading: '正在加载技能…',
       skillError: '无法更新技能',
-      subtitle: '连接 MCP 服务器，并决定每个工具能做什么。工具会以 mcp__<服务器>__<工具> 的形式提供给智能体。',
       subTabConfig: '连接',
       subTabTools: '权限',
       subTabScope: '其他',
@@ -1041,7 +1029,24 @@ window.__ModuleLoader__.load({
     /* ------------------------------------------------------------------ */
 
     const CSS = `
-.mcx { display: flex; flex-direction: column; gap: 16px; padding-bottom: 40px; max-width: 860px; }
+.mcx { display: flex; flex-direction: column; gap: 16px; padding-bottom: 24px; max-width: 860px; }
+.mcx--wide { width: 100%; max-width: none; min-width: 0; gap: 12px; }
+.mcx-page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.mcx-primary-tabs { margin-bottom: 18px; }
+.mcx-file-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.mcx-file-tab { border: 1px solid transparent; border-radius: var(--dsw-radius-md); padding: 7px 12px; background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font: inherit; font-size: 13px; cursor: pointer; }
+.mcx-file-tab:hover { color: var(--dsw-alias-label-primary); }
+.mcx-file-tab-active { border-color: var(--dsw-alias-brand-primary); color: var(--dsw-alias-label-primary); font-weight: 600; }
+.mcx-file-tab-dirty::after { content: ' •'; color: var(--dsw-alias-state-warn-primary); }
+.mcx-doc { min-width: 0; overflow: hidden; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-md); background: var(--dsw-alias-bg-layer-1); }
+.mcx-doc-head, .mcx-doc-footer { display: flex; align-items: center; gap: 10px; padding: 9px 12px; }
+.mcx-doc-head { justify-content: space-between; border-bottom: 1px solid var(--dsw-alias-border-l1); }
+.mcx-doc-footer { flex-wrap: wrap; border-top: 1px solid var(--dsw-alias-border-l1); }
+.mcx-doc-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.mcx-doc-spacer { flex: 1; }
+.mcx-doc-error { padding: 0 12px 10px; }
+.mcx-skill-card { background: var(--dsw-alias-bg-layer-1); border-color: var(--dsw-alias-border-l2); }
+@media (max-width: 560px) { .mcx-doc-head { align-items: flex-start; flex-direction: column; } }
 .mcx-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
 .mcx-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 22px; color: var(--dsw-alias-label-primary); }
 .mcx-subtitle { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--dsw-alias-label-secondary); max-width: 62ch; }
@@ -1081,7 +1086,8 @@ window.__ModuleLoader__.load({
 .mcx-input:disabled { color: var(--dsw-alias-label-tertiary); }
 .mcx-select { appearance: none; padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, var(--dsw-alias-label-tertiary) 50%), linear-gradient(135deg, var(--dsw-alias-label-tertiary) 50%, transparent 50%); background-position: calc(100% - 14px) 14px, calc(100% - 9px) 14px; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
 .mcx-textarea { height: auto; padding: 7px 10px; resize: vertical; line-height: 1.5; }
-.mcx-agents-editor { min-height: 220px; white-space: pre; }
+.mcx-agents-editor { display: block; height: clamp(320px, 52vh, 680px); min-height: 280px; padding: 14px; border: 0; border-radius: 0; background: var(--dsw-alias-bg-layer-1); line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mcx-agents-editor:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
 .mcx-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 .mcx-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dsw-alias-label-primary); cursor: pointer; white-space: nowrap; }
 .mcx-check input { width: 14px; height: 14px; accent-color: var(--dsw-alias-brand-primary); }
@@ -1435,10 +1441,8 @@ window.__ModuleLoader__.load({
           if ((tag === 'SELECT' || (tag === 'INPUT' && (type === 'checkbox' || type === 'radio'))) && dirtyRef.current) commit()
         },
       }, styles,
-        h('div', { className: 'mcx-head' },
-          h('div', null,
-            h('h3', { className: 'mcx-title' }, t('title')),
-            h('p', { className: 'mcx-subtitle' }, t('subtitle'))),
+        h('div', { className: 'mcx-page-head' },
+          h('h3', { className: 'mcx-title' }, t('tabMcp')),
           h('div', { className: 'mcx-head-actions' },
             h('span', {
               className: `mcx-save-state${saveState === 'saving' ? ' mcx-save-saving' : ''}${saveState === 'dirty' || saveState === 'invalid' ? ' mcx-save-dirty' : ''}`,
@@ -1522,14 +1526,13 @@ window.__ModuleLoader__.load({
         } finally { busyRef.current = false; setBusy(false) }
       }, [load])
       return h('div', { className: 'mcx' },
-        h('h3', { className: 'mcx-title' }, t('skillTitle')),
-        h('p', { className: 'mcx-subtitle' }, t('skillDescription')),
-        h('div', { className: 'mcx-head-actions' },
+        h('div', { className: 'mcx-page-head' },
+          h('h3', { className: 'mcx-title' }, t('skillTitle')),
           h('button', { type: 'button', className: 'mcx-button', disabled: busy, onClick: () => { void load() } }, t('skillRefresh'))),
         error ? h('p', { className: 'mcx-error-text', role: 'alert' }, `${t('skillError')}: ${error}`) : null,
         items === null ? (error ? null : h('p', { className: 'mcx-hint' }, t('skillLoading')))
           : items.length === 0 ? h('p', { className: 'mcx-hint' }, t('skillEmpty'))
-            : h('div', { className: 'mcx-stack' }, items.map(item => h('section', { className: 'mcx-options', key: item.id },
+            : h('div', { className: 'mcx-stack' }, items.map(item => h('section', { className: 'mcx-options mcx-skill-card', key: item.id },
               h('div', { className: 'mcx-head' },
                 h('div', { className: 'mcx-card-title' },
                   h('span', { className: 'mcx-name' }, item.name),
@@ -1544,6 +1547,7 @@ window.__ModuleLoader__.load({
     /** Deliberate, version-guarded editing of the two user instruction files. */
     function AgentsPanel({ t, active }) {
       const [documents, setDocuments] = useState(null)
+      const [selected, setSelected] = useState('dsh')
       const [loadError, setLoadError] = useState(null)
       const [loading, setLoading] = useState(false)
       const [saving, setSaving] = useState(null)
@@ -1587,43 +1591,48 @@ window.__ModuleLoader__.load({
         } finally { savingRef.current = false; setSaving(null) }
       }, [])
       const dirty = Object.values(documents ?? {}).some(doc => doc.dirty)
-      return h('div', { className: 'mcx' },
-        h('h3', { className: 'mcx-title' }, t('agentsTitle')),
-        h('p', { className: 'mcx-subtitle' }, t('agentsDescription')),
-        h('p', { className: 'mcx-hint' }, t('agentsRefreshHint')),
-        h('button', { type: 'button', className: 'mcx-button', disabled: loading || saving !== null || dirty, onClick: () => { void load() } }, t('agentsReload')),
+      const doc = documents?.[selected]
+      const label = t(selected === 'dsh' ? 'agentsDsh' : 'agentsShared')
+      const overLimit = doc && !doc.error && new TextEncoder().encode(doc.draft).length > 256 * 1024
+      return h('div', { className: 'mcx mcx--wide' },
+        h('div', { className: 'mcx-page-head' },
+          h('h3', { className: 'mcx-title' }, t('tabAgents')),
+          h('button', { type: 'button', className: 'mcx-button', disabled: loading || saving !== null || dirty, onClick: () => { void load() } }, t('agentsReload'))),
         loadError ? h('p', { className: 'mcx-error-text', role: 'alert' }, `${t('agentsLoadError')}: ${loadError}`) : null,
         documents === null ? (loadError ? null : h('p', { className: 'mcx-hint' }, t('agentsLoading')))
-          : ['dsh', 'agents'].map(id => {
-            const doc = documents[id]
-            if (!doc) return null
-            const label = t(id === 'dsh' ? 'agentsDsh' : 'agentsShared')
-            if (doc.error) return h('section', { className: 'mcx-options', key: id }, h('h4', { className: 'mcx-options-title' }, label),
-              h('p', { className: 'mcx-error-text', role: 'alert' }, doc.error))
-            const overLimit = new TextEncoder().encode(doc.draft).length > 256 * 1024
-            return h('section', { className: 'mcx-options', key: id },
-              h('h4', { className: 'mcx-options-title' }, label),
-              h('p', { className: 'mcx-meta-text' }, doc.path),
-              !doc.exists ? h('p', { className: 'mcx-hint' }, t('agentsMissing')) : null,
-              h('label', { className: 'mcx-label', htmlFor: `mcx-agents-${id}` }, label),
-              h('textarea', { id: `mcx-agents-${id}`, className: 'mcx-input mcx-mono mcx-textarea mcx-agents-editor',
-                value: doc.draft, disabled: saving !== null, spellCheck: false,
-                onChange: event => { const draft = event.target.value; setDocuments(current => ({ ...current,
-                  [id]: { ...current[id], draft, dirty: draft !== current[id].content, saveError: null } })) } }),
-              h('p', { className: overLimit ? 'mcx-error-text' : 'mcx-hint' }, t('agentsLimit')),
-              doc.saveError ? h('p', { className: 'mcx-error-text', role: 'alert' }, `${t('agentsSaveError')}: ${doc.saveError}`) : null,
-              h('div', { className: 'mcx-footer' },
-                h('button', { type: 'button', className: 'mcx-button', disabled: saving !== null || overLimit || (!doc.dirty && doc.exists), onClick: () => { void save(doc) } }, t(doc.exists ? 'agentsSave' : 'agentsCreate')),
-                h('button', { type: 'button', className: 'mcx-button', disabled: saving !== null || !doc.dirty,
-                  onClick: () => setDocuments(current => ({ ...current, [id]: { ...current[id], draft: current[id].content, dirty: false, saveError: null } })) }, t('agentsDiscard')),
-                h('span', { className: `mcx-save-state${doc.dirty ? ' mcx-save-dirty' : ''}` }, saving === id ? t('statusSaving') : t(doc.dirty ? 'agentsDirty' : doc.exists ? 'agentsSaved' : 'agentsNotCreated'))))
-          }))
+          : h(React.Fragment, null,
+            h('div', { className: 'mcx-file-tabs', role: 'tablist', 'aria-label': t('tabAgents') },
+              ['dsh', 'agents'].map(id => {
+                const name = t(id === 'dsh' ? 'agentsDsh' : 'agentsShared')
+                const modified = documents[id]?.dirty === true
+                return h('button', { key: id, type: 'button', role: 'tab', 'aria-selected': selected === id,
+                  'aria-label': modified ? `${name} — ${t('agentsDirty')}` : name,
+                  className: `mcx-file-tab${selected === id ? ' mcx-file-tab-active' : ''}${modified ? ' mcx-file-tab-dirty' : ''}`,
+                  onClick: () => setSelected(id) }, name)
+              })),
+            !doc ? null : doc.error
+              ? h('p', { className: 'mcx-error-text', role: 'alert' }, doc.error)
+              : h('section', { className: 'mcx-doc' },
+                h('div', { className: 'mcx-doc-head' },
+                  h('span', { className: 'mcx-doc-path', title: doc.path }, doc.path),
+                  h('span', { className: `mcx-save-state${doc.dirty ? ' mcx-save-dirty' : ''}` },
+                    saving === selected ? t('statusSaving') : t(doc.dirty ? 'agentsDirty' : doc.exists ? 'agentsSaved' : 'agentsNotCreated'))),
+                h('textarea', { id: `mcx-agents-${selected}`, className: 'mcx-input mcx-mono mcx-textarea mcx-agents-editor',
+                  'aria-label': label, value: doc.draft, disabled: saving !== null, spellCheck: false,
+                  onChange: event => { const draft = event.target.value; const id = selected; setDocuments(current => ({ ...current,
+                    [id]: { ...current[id], draft, dirty: draft !== current[id].content, saveError: null } })) } }),
+                h('div', { className: 'mcx-doc-footer' },
+                  h('button', { type: 'button', className: 'mcx-button', disabled: saving !== null || overLimit || (!doc.dirty && doc.exists), onClick: () => { void save(doc) } }, t(doc.exists ? 'agentsSave' : 'agentsCreate')),
+                  h('button', { type: 'button', className: 'mcx-button', disabled: saving !== null || !doc.dirty,
+                    onClick: () => { const id = selected; setDocuments(current => ({ ...current, [id]: { ...current[id], draft: current[id].content, dirty: false, saveError: null } })) } }, t('agentsDiscard'))),
+                overLimit ? h('p', { className: 'mcx-error-text mcx-doc-error', role: 'alert' }, t('agentsLimit')) : null,
+                doc.saveError ? h('p', { className: 'mcx-error-text mcx-doc-error', role: 'alert' }, `${t('agentsSaveError')}: ${doc.saveError}`) : null)))
     }
 
     function CapabilityPanel({ t, ...props }) {
       const [tab, setTab] = useState('mcp')
       return h('div', null, h('style', {}, CSS),
-        h('div', { className: 'mcx-subtabs', role: 'tablist' },
+        h('div', { className: 'mcx-subtabs mcx-primary-tabs', role: 'tablist' },
           ['mcp', 'skills', 'agents'].map(id => h('button', { key: id, type: 'button', role: 'tab',
             'aria-selected': tab === id, className: `mcx-subtab${tab === id ? ' mcx-subtab-active' : ''}`,
             onClick: () => setTab(id) }, t(id === 'mcp' ? 'tabMcp' : id === 'skills' ? 'tabSkills' : 'tabAgents')))),
