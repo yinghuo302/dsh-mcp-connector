@@ -4,7 +4,7 @@ import { API_PATHS, registerApi } from '../src/api.js'
 import { createFakeContext, createWebHarness, invokeRoute } from './helpers/fake-ctx.js'
 
 /** Build a plugin-shaped context with the panel services. */
-function harness({ editable = true, rejection = undefined, auth = 'Bearer test', workspaces = [], recovery, store, skillManager } = {}) {
+function harness({ editable = true, rejection = undefined, auth = 'Bearer test', workspaces = [], recovery, store, skillManager, agentsDocuments } = {}) {
   const entry = { id: 'include:mcp-connector' }
   const web = createWebHarness({ authenticated: auth === 'Bearer test' })
   if (rejection !== undefined) web.connection.requestRejection = () => rejection
@@ -47,11 +47,35 @@ function harness({ editable = true, rejection = undefined, auth = 'Bearer test',
     recovery,
     store,
     skillManager,
+    agentsDocuments,
   })
   return { ctx, web, edits, effects, entry }
 }
 
 describe('management API', () => {
+  it('guards AGENTS.md reads and writes with the host trust fence', async () => {
+    const calls = []
+    const agentsDocuments = { async read(id) { calls.push(['read', id]); return { id, content: 'test', version: 'v1', identity: 'id' } },
+      async save(...args) { calls.push(['save', ...args]); return { id: args[0], content: args[1], version: 'v2' } } }
+    const denied = harness({ auth: 'none', agentsDocuments }), deniedRoute = denied.web.routes.get(API_PATHS.agentsDocuments)
+    assert.equal((await invokeRoute(deniedRoute)).status, 401)
+    assert.equal((await invokeRoute(deniedRoute, { method: 'POST', body: { id: 'dsh', content: 'secret', version: 'v1', identity: 'id' } })).status, 401)
+    assert.deepEqual(calls, [])
+    const { web } = harness({ agentsDocuments }), route = web.routes.get(API_PATHS.agentsDocuments)
+    const state = await invokeRoute(route)
+    assert.deepEqual(state.body.documents.map(d => d.id), ['dsh', 'agents'])
+    assert.equal((await invokeRoute(route, { method: 'POST', body: { id: '../other', content: 'x', version: null, identity: 'id' } })).status, 400)
+    const saved = await invokeRoute(route, { method: 'POST', body: { id: 'agents', content: 'new', version: 'v1', identity: 'id' } })
+    assert.equal(saved.status, 200); assert.deepEqual(calls.at(-1), ['save', 'agents', 'new', 'v1', 'id'])
+  })
+  it('reports one inaccessible AGENTS.md without hiding the other', async () => {
+    const agentsDocuments = { async read(id) { if (id === 'dsh') throw Error('permission denied'); return { id, content: 'ok' } } }
+    const { web } = harness({ agentsDocuments })
+    const result = await invokeRoute(web.routes.get(API_PATHS.agentsDocuments))
+    assert.equal(result.status, 200)
+    assert.match(result.body.documents[0].error, /permission denied/)
+    assert.equal(result.body.documents[1].content, 'ok')
+  })
   it('protects skill list and toggle and validates inputs', async () => {
     const calls = []
     const skillManager = { list: async () => ({ skills: [{ id: 'x' }] }), toggle: async (...args) => { calls.push(args); return { id: args[0], enabled: args[1] } } }

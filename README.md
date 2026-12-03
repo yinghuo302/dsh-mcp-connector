@@ -45,7 +45,9 @@ Upgrading does not rewrite hashed tool names in old sessions; permission rules m
 
 In addition to the `$DSH_HOME/AGENTS.md` and workspace instructions loaded by DSH itself, this plugin checks `~/.agents/AGENTS.md` at each session model step (or `AGENTS.md` under `DSH_AGENTS_HOME` when set). A nonempty file is injected as user-level context, not an override of system, developer, or direct user instructions; more specific workspace guidance takes precedence. DSH's existing instruction discovery is unchanged.
 
-The same content is not repeated in the visible session history. Edits and removal generate an update or removal notice at the next model step; already recorded history is not physically erased. Files are read as UTF-8, bounded to 64 KiB with a truncation notice; read errors retain the previous context and log a warning. This plugin does not create or modify the file.
+The same content is not repeated in the visible session history. Edits and removal generate an update or removal notice at the next model step; already recorded history is not physically erased. Files are read as UTF-8, bounded to 64 KiB with a truncation notice; read errors retain the previous context and log a warning. Loading never modifies the file.
+
+Choose **AGENTS.md** on the same settings page to view and edit `$DSH_HOME/AGENTS.md` and `$DSH_AGENTS_HOME/AGENTS.md` (defaulting to `~/.dsh/AGENTS.md` and `~/.agents/AGENTS.md`). Save is explicit and can create a missing file. Host filesystem version checks reject changed files or retargeted symlinks without discarding the draft; sandbox denials are shown to the user. The editor accepts UTF-8 text up to 256 KiB. Shared instructions update at the next model step; DSH instructions follow DSH's own discovery and refresh rules, and existing session history is not rewritten.
 
 ## Skills management
 

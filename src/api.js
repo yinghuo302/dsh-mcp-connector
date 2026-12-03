@@ -11,6 +11,7 @@
 
 import { normalizeConfig } from './config.js'
 import { createSkillManager } from './skill-manager.js'
+import { createAgentsDocumentStore } from './agents-document-store.js'
 
 /** Route paths owned by the panel. */
 export const API_PATHS = Object.freeze({
@@ -19,6 +20,7 @@ export const API_PATHS = Object.freeze({
   action: '/mcp-connector/api/action',
   skills: '/mcp-connector/api/skills',
   skillToggle: '/mcp-connector/api/skills/toggle',
+  agentsDocuments: '/mcp-connector/api/agents-documents',
 })
 
 /** Upper bound for one request body; the panel sends small JSON documents. */
@@ -93,6 +95,7 @@ export function registerApi(ctx, options) {
   const entry = ctx.fiber?.entry
   const { connections, find, logger } = options
   const skillManager = options.skillManager ?? createSkillManager(ctx)
+  const agentsDocuments = options.agentsDocuments ?? createAgentsDocumentStore(ctx)
   let rawConfig = options.rawConfig
 
   /**
@@ -179,6 +182,32 @@ export function registerApi(ctx, options) {
       }
     },
   }), 'mcp-connector: POST config')
+
+  ctx.effect(() => webServer.register({
+    kind: 'exact', path: API_PATHS.agentsDocuments,
+    handler: async (req, res) => {
+      if (rejected(req, res)) return
+      if (req.method === 'GET') {
+        const documents = await Promise.all(['dsh', 'agents'].map(async id => {
+          try { return await agentsDocuments.read(id) }
+          catch (error) { return { id, error: error instanceof Error ? error.message : String(error) } }
+        }))
+        sendJson(res, 200, { ok: true, documents })
+        return
+      }
+      if (req.method === 'POST') {
+        const body = await readJson(req)
+        if (!body || !['dsh', 'agents'].includes(body.id) || typeof body.content !== 'string'
+          || !(body.version === null || typeof body.version === 'string') || typeof body.identity !== 'string') {
+          sendJson(res, 400, { ok: false, error: 'Expected { id, content, version, identity }.' }); return
+        }
+        try { sendJson(res, 200, { ok: true, document: await agentsDocuments.save(body.id, body.content, body.version, body.identity) }) }
+        catch (error) { sendJson(res, 409, { ok: false, error: error instanceof Error ? error.message : String(error) }) }
+        return
+      }
+      res.statusCode = 405; res.setHeader('allow', 'GET, POST'); res.end()
+    },
+  }), 'mcp-connector: AGENTS.md documents')
 
   ctx.effect(() => webServer.register({
     kind: 'exact', path: API_PATHS.skills,

@@ -24,6 +24,7 @@ window.__ModuleLoader__.load({
     const ACTION_URL = '/mcp-connector/api/action'
     const SKILLS_URL = '/mcp-connector/api/skills'
     const SKILL_TOGGLE_URL = '/mcp-connector/api/skills/toggle'
+    const AGENTS_DOCUMENTS_URL = '/mcp-connector/api/agents-documents'
     const POLICIES = ['allow', 'ask', 'deny', 'off']
     const SERVER_NAME = /^[A-Za-z0-9_-]{1,32}$/
 
@@ -35,6 +36,24 @@ window.__ModuleLoader__.load({
       title: 'MCP & Skills',
       tabMcp: 'MCP servers',
       tabSkills: 'Skills',
+      tabAgents: 'AGENTS.md',
+      agentsTitle: 'User instructions',
+      agentsDescription: 'View and edit the two user-level AGENTS.md files. Changes can affect agent behavior across workspaces.',
+      agentsDsh: 'DSH instructions',
+      agentsShared: 'Shared agent instructions',
+      agentsMissing: 'This file does not exist yet. Saving will create it.',
+      agentsSave: 'Save',
+      agentsCreate: 'Create file',
+      agentsReload: 'Reload files',
+      agentsDiscard: 'Discard draft',
+      agentsSaved: 'Saved',
+      agentsNotCreated: 'Not created',
+      agentsDirty: 'Unsaved changes',
+      agentsLoading: 'Loading instructions…',
+      agentsLoadError: 'Could not load instructions',
+      agentsSaveError: 'Could not save; your draft is retained',
+      agentsLimit: 'Maximum size: 256 KiB. Shared instructions use at most 64 KiB in context.',
+      agentsRefreshHint: 'Shared instructions update at the next model step. DSH instructions refresh according to DSH’s own instruction loader.',
       skillTitle: 'Skills',
       skillDescription: 'Manage user skills from the DSH and Agents directories. Turning a skill off hides it from the model; manual invocation follows the skill’s own user-invocable setting. DSH resolves duplicate names by source priority.',
       skillSourceDsh: 'DSH user skills',
@@ -168,6 +187,24 @@ window.__ModuleLoader__.load({
       title: 'MCP 与 Skills',
       tabMcp: 'MCP 服务器',
       tabSkills: 'Skills',
+      tabAgents: 'AGENTS.md',
+      agentsTitle: '用户指令',
+      agentsDescription: '查看和修改两个用户级 AGENTS.md 文件。修改会影响多个工作区中的智能体行为。',
+      agentsDsh: 'DSH 用户指令',
+      agentsShared: '共享智能体指令',
+      agentsMissing: '文件尚不存在，保存时将创建。',
+      agentsSave: '保存',
+      agentsCreate: '创建文件',
+      agentsReload: '重新加载文件',
+      agentsDiscard: '放弃草稿',
+      agentsSaved: '已保存',
+      agentsNotCreated: '尚未创建',
+      agentsDirty: '有未保存的修改',
+      agentsLoading: '正在加载指令…',
+      agentsLoadError: '无法加载指令',
+      agentsSaveError: '保存失败；草稿已保留',
+      agentsLimit: '文件最多 256 KiB；共享指令最多读取 64 KiB 到上下文。',
+      agentsRefreshHint: '共享指令在下一次模型步骤更新；DSH 指令遵循 DSH 自身的刷新机制。',
       skillTitle: 'Skills',
       skillDescription: '管理 DSH 和 Agents 用户目录中的技能。关闭后模型不能发现或调用该技能；用户手动调用仍由技能自身的 user-invocable 设置决定。同名技能按 DSH 来源优先级解析。',
       skillSourceDsh: 'DSH 用户技能',
@@ -1044,6 +1081,7 @@ window.__ModuleLoader__.load({
 .mcx-input:disabled { color: var(--dsw-alias-label-tertiary); }
 .mcx-select { appearance: none; padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, var(--dsw-alias-label-tertiary) 50%), linear-gradient(135deg, var(--dsw-alias-label-tertiary) 50%, transparent 50%); background-position: calc(100% - 14px) 14px, calc(100% - 9px) 14px; background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
 .mcx-textarea { height: auto; padding: 7px 10px; resize: vertical; line-height: 1.5; }
+.mcx-agents-editor { min-height: 220px; white-space: pre; }
 .mcx-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
 .mcx-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--dsw-alias-label-primary); cursor: pointer; white-space: nowrap; }
 .mcx-check input { width: 14px; height: 14px; accent-color: var(--dsw-alias-brand-primary); }
@@ -1503,15 +1541,95 @@ window.__ModuleLoader__.load({
               !item.editable ? h('p', { className: 'mcx-error-text' }, item.error ?? t('skillReadonly')) : null))))
     }
 
+    /** Deliberate, version-guarded editing of the two user instruction files. */
+    function AgentsPanel({ t, active }) {
+      const [documents, setDocuments] = useState(null)
+      const [loadError, setLoadError] = useState(null)
+      const [loading, setLoading] = useState(false)
+      const [saving, setSaving] = useState(null)
+      const initialized = useRef(false)
+      const loadingRef = useRef(false)
+      const savingRef = useRef(false)
+      const revisionRef = useRef(0)
+      const load = useCallback(async () => {
+        if (loadingRef.current) return
+        loadingRef.current = true
+        const revision = ++revisionRef.current
+        setLoading(true)
+        try {
+          const state = await api(AGENTS_DOCUMENTS_URL)
+          if (revision !== revisionRef.current) return
+          setDocuments(previous => Object.fromEntries((state.documents ?? []).map(doc => {
+            const existing = previous?.[doc.id]
+            return [doc.id, existing?.dirty ? existing : { ...doc, draft: doc.content ?? '', dirty: false, saveError: null }]
+          })))
+          setLoadError(null)
+        } catch (error) { if (revision === revisionRef.current) setLoadError(error instanceof Error ? error.message : String(error)) }
+        finally { loadingRef.current = false; setLoading(false) }
+      }, [])
+      useEffect(() => {
+        if (!active || initialized.current) return
+        initialized.current = true
+        void load()
+      }, [active, load])
+      const save = useCallback(async doc => {
+        if (savingRef.current) return
+        savingRef.current = true
+        revisionRef.current++
+        setSaving(doc.id)
+        try {
+          const result = await api(AGENTS_DOCUMENTS_URL, { method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ id: doc.id, content: doc.draft, version: doc.version, identity: doc.identity }) })
+          const saved = result.document
+          setDocuments(current => ({ ...current, [doc.id]: { ...saved, draft: saved.content, dirty: false, saveError: null } }))
+        } catch (error) {
+          setDocuments(current => ({ ...current, [doc.id]: { ...current[doc.id], saveError: error instanceof Error ? error.message : String(error) } }))
+        } finally { savingRef.current = false; setSaving(null) }
+      }, [])
+      const dirty = Object.values(documents ?? {}).some(doc => doc.dirty)
+      return h('div', { className: 'mcx' },
+        h('h3', { className: 'mcx-title' }, t('agentsTitle')),
+        h('p', { className: 'mcx-subtitle' }, t('agentsDescription')),
+        h('p', { className: 'mcx-hint' }, t('agentsRefreshHint')),
+        h('button', { type: 'button', className: 'mcx-button', disabled: loading || saving !== null || dirty, onClick: () => { void load() } }, t('agentsReload')),
+        loadError ? h('p', { className: 'mcx-error-text', role: 'alert' }, `${t('agentsLoadError')}: ${loadError}`) : null,
+        documents === null ? (loadError ? null : h('p', { className: 'mcx-hint' }, t('agentsLoading')))
+          : ['dsh', 'agents'].map(id => {
+            const doc = documents[id]
+            if (!doc) return null
+            const label = t(id === 'dsh' ? 'agentsDsh' : 'agentsShared')
+            if (doc.error) return h('section', { className: 'mcx-options', key: id }, h('h4', { className: 'mcx-options-title' }, label),
+              h('p', { className: 'mcx-error-text', role: 'alert' }, doc.error))
+            const overLimit = new TextEncoder().encode(doc.draft).length > 256 * 1024
+            return h('section', { className: 'mcx-options', key: id },
+              h('h4', { className: 'mcx-options-title' }, label),
+              h('p', { className: 'mcx-meta-text' }, doc.path),
+              !doc.exists ? h('p', { className: 'mcx-hint' }, t('agentsMissing')) : null,
+              h('label', { className: 'mcx-label', htmlFor: `mcx-agents-${id}` }, label),
+              h('textarea', { id: `mcx-agents-${id}`, className: 'mcx-input mcx-mono mcx-textarea mcx-agents-editor',
+                value: doc.draft, disabled: saving !== null, spellCheck: false,
+                onChange: event => { const draft = event.target.value; setDocuments(current => ({ ...current,
+                  [id]: { ...current[id], draft, dirty: draft !== current[id].content, saveError: null } })) } }),
+              h('p', { className: overLimit ? 'mcx-error-text' : 'mcx-hint' }, t('agentsLimit')),
+              doc.saveError ? h('p', { className: 'mcx-error-text', role: 'alert' }, `${t('agentsSaveError')}: ${doc.saveError}`) : null,
+              h('div', { className: 'mcx-footer' },
+                h('button', { type: 'button', className: 'mcx-button', disabled: saving !== null || overLimit || (!doc.dirty && doc.exists), onClick: () => { void save(doc) } }, t(doc.exists ? 'agentsSave' : 'agentsCreate')),
+                h('button', { type: 'button', className: 'mcx-button', disabled: saving !== null || !doc.dirty,
+                  onClick: () => setDocuments(current => ({ ...current, [id]: { ...current[id], draft: current[id].content, dirty: false, saveError: null } })) }, t('agentsDiscard')),
+                h('span', { className: `mcx-save-state${doc.dirty ? ' mcx-save-dirty' : ''}` }, saving === id ? t('statusSaving') : t(doc.dirty ? 'agentsDirty' : doc.exists ? 'agentsSaved' : 'agentsNotCreated'))))
+          }))
+    }
+
     function CapabilityPanel({ t, ...props }) {
       const [tab, setTab] = useState('mcp')
       return h('div', null, h('style', {}, CSS),
         h('div', { className: 'mcx-subtabs', role: 'tablist' },
-          ['mcp', 'skills'].map(id => h('button', { key: id, type: 'button', role: 'tab',
+          ['mcp', 'skills', 'agents'].map(id => h('button', { key: id, type: 'button', role: 'tab',
             'aria-selected': tab === id, className: `mcx-subtab${tab === id ? ' mcx-subtab-active' : ''}`,
-            onClick: () => setTab(id) }, t(id === 'mcp' ? 'tabMcp' : 'tabSkills')))),
+            onClick: () => setTab(id) }, t(id === 'mcp' ? 'tabMcp' : id === 'skills' ? 'tabSkills' : 'tabAgents')))),
         h('div', { hidden: tab !== 'mcp' }, h(Panel, { ...props, t })),
-        h('div', { hidden: tab !== 'skills' }, h(SkillsPanel, { t })))
+        h('div', { hidden: tab !== 'skills' }, h(SkillsPanel, { t })),
+        h('div', { hidden: tab !== 'agents' }, h(AgentsPanel, { t, active: tab === 'agents' })))
     }
 
     /**

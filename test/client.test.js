@@ -104,11 +104,14 @@ describe('client module', () => {
     assert.match(source, /onClick: event => \{\s*if \(event\.target\?\.closest\?\.\('\[data-commit\]'\) && dirtyRef\.current\) commit\(\)/)
   })
 
-  it('places skills and MCP in one settings section with a versioned toggle', async () => {
+  it('places skills, MCP, and AGENTS.md in one settings section', async () => {
     const source = await readFile(clientPath, 'utf8')
     assert.match(source, /function CapabilityPanel\(/)
-    assert.match(source, /\['mcp', 'skills'\]/)
+    assert.match(source, /\['mcp', 'skills', 'agents'\]/)
     assert.match(source, /h\(SkillsPanel, \{ t \}\)/)
+    assert.match(source, /h\(AgentsPanel, \{ t, active: tab === 'agents' \}\)/)
+    assert.match(source, /id: doc\.id, content: doc\.draft, version: doc\.version, identity: doc\.identity/)
+    assert.match(source, /disabled: loading \|\| saving !== null \|\| dirty/)
     assert.match(source, /JSON\.stringify\(\{ id: item\.id, enabled, version: item\.version \}\)/)
   })
 
